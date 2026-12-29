@@ -1,0 +1,1841 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quetzal</title>
+<style>
+:root {
+  --bg: #f4efe3;          /* papel amate */
+  --surface: #fffcf4;
+  --side: #ece5d4;
+  --ink: #1b2a23;
+  --muted: #5b6a62;
+  --line: #ddd4bf;
+  --jade: #0d6a4e;
+  --jade-2: #14875f;
+  --crimson: #b3232d;     /* el pecho del quetzal */
+  --gold: #b38b2b;
+  --user: #e2eee6;
+  --code: #efe8d6;
+  --ghost: #5d5a7a;
+  --ghost-bg: #e9e6f1;
+  --shadow: 0 1px 2px rgba(27, 42, 35, .06), 0 6px 24px rgba(27, 42, 35, .06);
+  --maya: #1f7896;        /* azul maya */
+  --sobre-jade: #fff;
+  --fibras: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cg fill='none' stroke='%23a0895a' stroke-opacity='.13' stroke-width='.8' stroke-linecap='round'%3E%3Cpath d='M-10 40C40 20 70 70 120 52S200 18 270 44'/%3E%3Cpath d='M-10 150C30 128 90 176 150 150S220 120 270 140'/%3E%3Cpath d='M-10 222C60 236 110 200 170 214S240 240 270 226'/%3E%3Cpath d='M60 -10C44 50 92 90 70 150S48 230 64 270'/%3E%3Cpath d='M196 -10C214 40 170 100 194 160S220 230 206 270'/%3E%3Cpath d='M20 96C50 88 64 110 96 100' stroke-opacity='.09'/%3E%3Cpath d='M150 70C170 86 186 64 214 80' stroke-opacity='.09'/%3E%3Cpath d='M110 190C126 176 140 196 158 184' stroke-opacity='.09'/%3E%3C/g%3E%3C/svg%3E");
+  /* docs/69: formas orgánicas — la onda de una pluma, la niebla del bosque y la vírgula de la palabra (máscaras con el color del tema) */
+  --onda: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='12' viewBox='0 0 120 12'%3E%3Cpath d='M0 6C10 0 20 0 30 6S50 12 60 6 80 0 90 6 110 12 120 6' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+  --voluta: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 12.5C0.5 6.5 5 1.5 9.5 3.5C13 5 11.5 10 8 9C5.8 8.3 6.6 5.8 8.8 6.2' fill='none' stroke='black' stroke-width='1.9' stroke-linecap='round'/%3E%3C/svg%3E");
+  --niebla-a: rgba(20, 135, 95, .20); --niebla-b: rgba(31, 120, 150, .16); --niebla-c: rgba(179, 139, 43, .15);
+  --vidrio: rgba(255, 252, 244, .74);
+  --hoja: 26px 30px 24px 32px / 30px 24px 32px 26px;  /* radio de canto rodado */
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1411; --surface: #111e19; --side: #0e1915; --ink: #e5eee8; --muted: #91a399; --line: #233630;
+    --jade: #3fc192; --jade-2: #2ba678; --crimson: #e0525b; --gold: #d3b05a; --user: #173129; --code: #172a23;
+    --ghost: #a9a4d6; --ghost-bg: #1b1a2a; --maya: #4fb3d4; --fibras: none; --sobre-jade: #04261a;
+    --niebla-a: rgba(63, 193, 146, .14); --niebla-b: rgba(79, 179, 212, .11); --niebla-c: rgba(211, 176, 90, .08); --vidrio: rgba(17, 30, 25, .72);
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 28px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1411; --surface: #111e19; --side: #0e1915; --ink: #e5eee8; --muted: #91a399; --line: #233630;
+  --jade: #3fc192; --jade-2: #2ba678; --crimson: #e0525b; --gold: #d3b05a; --user: #173129; --code: #172a23;
+  --ghost: #a9a4d6; --ghost-bg: #1b1a2a; --maya: #4fb3d4; --fibras: none; --sobre-jade: #04261a;
+    --niebla-a: rgba(63, 193, 146, .14); --niebla-b: rgba(79, 179, 212, .11); --niebla-c: rgba(211, 176, 90, .08); --vidrio: rgba(17, 30, 25, .72);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 8px 28px rgba(0, 0, 0, .25);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0; background: var(--bg) var(--fibras); color: var(--ink);
+  font: 16px/1.6 "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  display: flex; overflow: hidden;
+}
+body::before {
+  content: ""; position: fixed; inset: -15%; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38% 32% at 18% 14%, var(--niebla-a), transparent 70%),
+    radial-gradient(34% 40% at 86% 28%, var(--niebla-b), transparent 70%),
+    radial-gradient(44% 34% at 58% 96%, var(--niebla-c), transparent 70%),
+    radial-gradient(30% 30% at 8% 80%, var(--niebla-b), transparent 70%);
+  animation: niebla 60s ease-in-out infinite alternate;
+}
+@keyframes niebla { to { transform: translate3d(4%, -3%, 0) scale(1.08) rotate(2deg); } }
+.serif { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; }
+button {
+  font: inherit; cursor: pointer; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink); padding: 7px 12px; font-size: .85rem;
+}
+button:hover { border-color: var(--jade-2); }
+button:focus-visible { outline: 2px solid var(--jade-2); outline-offset: 2px; }
+textarea:focus-visible { outline: none; }
+button:disabled { opacity: .5; cursor: default; }
+.icono { width: 18px; height: 18px; vertical-align: -4px; }
+
+/* ---------- lado: pláticas ---------- */
+aside {
+  width: 290px; flex: none; background: var(--vidrio); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); border-right: 1px solid var(--line);
+  display: flex; flex-direction: column; padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 12px max(12px, env(safe-area-inset-left, 0px));
+  gap: 8px; min-height: 0;
+}
+aside .acciones { display: grid; gap: 6px; }
+aside .acciones button { text-align: left; display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 999px; }
+aside .nueva { background: linear-gradient(120deg, var(--jade), var(--jade-2)); border-color: transparent; color: var(--sobre-jade); font-weight: 600; box-shadow: 0 6px 18px var(--niebla-a); }
+aside .nueva:focus-visible, .enviar:focus-visible { outline: 2px solid var(--jade-2); outline-offset: 2px; }
+.onda { height: 12px; flex: none; background: linear-gradient(90deg, var(--jade-2), var(--maya), var(--gold)); -webkit-mask: var(--onda) repeat-x left center; mask: var(--onda) repeat-x left center; opacity: .45; }
+aside .nueva:hover { filter: brightness(1.08); border-color: transparent; }
+aside h3 { margin: 10px 4px 2px; font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.lista { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+/* docs/69: cada plática con su icono para borrarla (va a la papelera) */
+.lista .item { position: relative; border-radius: 16px; flex: none; }
+.lista .item:hover, .lista .item.activa { background: var(--surface); }
+.lista .item.activa { box-shadow: inset 3px 0 0 var(--jade-2); }
+.lista .abrir { border: 0; background: transparent; text-align: left; border-radius: 16px; padding: 7px 36px 7px 12px; width: 100%; display: block; color: var(--ink); }
+.lista .borrar {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--muted); display: grid; place-items: center; opacity: 0; transition: opacity .15s, background .15s;
+}
+.lista .item:hover .borrar, .lista .item:focus-within .borrar, .lista .item.activa .borrar { opacity: 1; }
+.lista .borrar:hover { color: var(--crimson); background: var(--bg); }
+@media (hover: none) { .lista .borrar { opacity: .75; } }
+.lista .confirma { display: flex; align-items: center; gap: 6px; padding: 2px 10px 9px 12px; font-size: .78rem; color: var(--muted); flex-wrap: wrap; }
+.lista .confirma button { padding: 3px 11px; border-radius: 999px; font-size: .78rem; }
+.lista .confirma .si { background: var(--crimson); border-color: var(--crimson); color: #fff; }
+.lista .t { display: block; font-size: .88rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lista .f { display: block; font-size: .72rem; color: var(--muted); }
+.lista .fantasmal .t { color: var(--ghost); }
+.vacia { color: var(--muted); font-size: .82rem; padding: 6px 10px; }
+.memoriaB { width: 100%; text-align: left; display: flex; align-items: center; gap: 8px; }
+
+/* ---------- principal ---------- */
+.principal { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+header { background: var(--vidrio); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); padding: calc(10px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 0 16px; }
+.barra { max-width: 860px; margin: 0 auto; display: flex; align-items: center; gap: 12px; padding-bottom: 10px; }
+.menu { display: none; padding: 6px 9px; }
+.marca { width: 40px; height: 40px; flex: none; }
+.titulo { min-width: 0; flex: 1; }
+.titulo h1 { margin: 0; font-size: 1.5rem; line-height: 1.1; font-weight: 600; }
+.titulo p { margin: 2px 0 0; color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.insignia {
+  display: none; align-items: center; gap: 6px; font-size: .78rem; color: var(--ghost); background: var(--ghost-bg);
+  border: 1px solid var(--ghost); border-radius: 999px; padding: 3px 10px; white-space: nowrap;
+}
+body.fantasma .insignia { display: inline-flex; }
+body.fantasma header { background: var(--ghost-bg); }
+/* el borde de la cabecera: una onda de pluma que va del verde quetzal al azul maya y a la grana del pecho */
+.friso { height: 12px; margin: 0 -16px; background: linear-gradient(90deg, transparent, var(--jade-2) 15%, var(--maya) 50%, var(--crimson) 85%, transparent); -webkit-mask: var(--onda) repeat-x left center; mask: var(--onda) repeat-x left center; opacity: .7; }
+body.fantasma .friso { filter: grayscale(1); opacity: .5; }
+main { flex: 1; overflow-y: auto; padding: 24px max(16px, env(safe-area-inset-right, 0px)) 16px 16px; }
+.hilo { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+.msg { display: flex; gap: 12px; min-width: 0; }
+.msg.yo { justify-content: flex-end; }
+.msg.yo .cuerpo {
+  background: var(--user); border-radius: 22px 20px 8px 24px / 20px 22px 8px 22px; padding: 10px 16px; max-width: 85%;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+body.fantasma .msg.yo .cuerpo { background: var(--ghost-bg); }
+.msg.q .avatar { width: 34px; height: 34px; flex: none; margin-top: 0; padding: 4px; background: var(--user); border-radius: 46% 54% 52% 48% / 55% 45% 55% 45%; }
+.msg.q .cuerpo { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.msg.q .nombre { font-size: .78rem; font-weight: 600; color: var(--jade); letter-spacing: .04em; text-transform: uppercase; margin-bottom: 2px; }
+.msg.q .nombre::before { content: ""; display: inline-block; width: 13px; height: 13px; margin-right: 6px; vertical-align: -1px; background: var(--maya); -webkit-mask: var(--voluta) no-repeat center / contain; mask: var(--voluta) no-repeat center / contain; }
+.imgs { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-bottom: 6px; }
+.imgs img { max-width: 220px; max-height: 180px; border-radius: 16px; border: 1px solid var(--line); display: block; }
+.cuerpo p { margin: 0 0 .7em; }
+.cuerpo p:last-child { margin-bottom: 0; }
+.cuerpo ul, .cuerpo ol { margin: .2em 0 .8em; padding-left: 1.4em; }
+.cuerpo h3, .cuerpo h4, .cuerpo h5, .cuerpo h6 { margin: .8em 0 .3em; line-height: 1.3; }
+.cuerpo hr { border: 0; border-top: 1px solid var(--line); margin: 1em 0; }
+.cuerpo code { background: var(--code); border-radius: 5px; padding: .1em .35em; font: .88em/1.4 Consolas, "Cascadia Mono", monospace; }
+.cuerpo pre { background: var(--code); border-radius: 10px; padding: 12px 14px; overflow-x: auto; margin: .4em 0 .9em; }
+.cuerpo pre code { background: none; padding: 0; font-size: .85em; white-space: pre; }
+/* fórmulas: $…$, $$…$$, \(…\), \[…\] (conversor propio, sin bibliotecas de fuera) */
+.tex { font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", Cambria, "Times New Roman", serif; font-size: 1.06em; white-space: nowrap; }
+.tex i { font-style: italic; padding-right: .05em; }
+.tex .up { font-style: normal; }
+.texb { display: block; text-align: center; margin: .5em 0 .8em; overflow-x: auto; overflow-y: hidden; padding: .2em 0; white-space: nowrap; }
+.texb .tex { font-size: 1.14em; }
+.tex .fr { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 .12em; }
+.tex .fr > span { padding: 0 .18em; line-height: 1.15; }
+.tex .fr > .nu { border-bottom: 1px solid currentColor; }
+.tex .fr.sin > .nu { border-bottom: 0; }
+.tex .fr { font-size: .92em; }
+.texb .fr { font-size: 1em; }
+.tex sup, .tex sub { font-size: .72em; line-height: 0; }
+.tex .raiz { white-space: nowrap; }
+.tex .rad { border-top: 1px solid currentColor; padding: 0 .1em; margin-left: .02em; }
+.tex .caja { border: 1px solid currentColor; border-radius: 4px; padding: .12em .4em; display: inline-block; }
+.tex .op { font-size: 1.25em; vertical-align: -.12em; }
+.texb .op { font-size: 1.55em; vertical-align: -.22em; }
+.tex .sobre { border-top: 1px solid currentColor; }
+.tex .mat { display: inline-table; vertical-align: middle; margin: 0 .15em; }
+.tex .mat > span { display: table-row; }
+.tex .mat > span > span { display: table-cell; padding: .08em .45em; text-align: center; }
+.tex .mat.izq > span > span { text-align: left; }
+.tex .ss { display: inline-flex; flex-direction: column; vertical-align: middle; line-height: 1.05; }
+.tex .ss sup, .tex .ss sub { line-height: 1.05; vertical-align: baseline; }
+.tex .delim { vertical-align: middle; font-weight: 200; }
+.tex .delim.grande { font-size: 1.7em; line-height: 1; }
+.tex .acento { position: relative; display: inline-block; }
+.tex .acento > span { position: absolute; left: 0; right: 0; top: -.62em; font-size: .62em; text-align: center; font-style: normal; }
+.nota { font-size: .76rem; color: var(--muted); margin-top: 6px; }
+.aviso { align-self: center; font-size: .8rem; color: var(--muted); background: var(--vidrio); border: 1px solid var(--line); border-radius: 999px; padding: 5px 14px; text-align: center; max-width: 90%; }
+.error { color: var(--crimson); }
+.cursor::after { content: "▍"; color: var(--jade-2); animation: latido .9s steps(2) infinite; margin-left: 1px; }
+@keyframes latido { 50% { opacity: .35; } }
+
+.portada { text-align: center; padding: 5vh 0 2vh; }
+.sello { position: relative; width: 132px; height: 132px; margin: 0 auto; display: grid; place-items: center; }
+.sello .gota {
+  position: absolute; inset: 4px; border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%;
+  background: radial-gradient(circle at 32% 28%, var(--surface), transparent 55%), linear-gradient(140deg, var(--user), var(--niebla-b) 60%, var(--niebla-c));
+  box-shadow: inset 0 0 0 1px var(--line), 0 18px 50px var(--niebla-a); animation: respira 16s ease-in-out infinite;
+}
+.sello .gota.dos { inset: -10px; opacity: .45; background: none; box-shadow: inset 0 0 0 1px var(--jade-2); animation-duration: 23s; animation-direction: reverse; }
+.sello .marca { width: 78px; height: 78px; position: relative; }
+@keyframes respira {
+  0%, 100% { border-radius: 42% 58% 63% 37% / 41% 44% 56% 59%; transform: rotate(0deg); }
+  33% { border-radius: 58% 42% 38% 62% / 55% 60% 40% 45%; transform: rotate(6deg); }
+  66% { border-radius: 37% 63% 51% 49% / 62% 38% 62% 38%; transform: rotate(-5deg); }
+}
+@media (prefers-reduced-motion: reduce) { .sello .gota, .plumas i, body::before { animation: none; } }
+.kicker { font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--maya); margin: 12px auto 0 !important; }
+.portada h2 { font-size: 2rem; margin: 10px 0 4px; font-weight: 600; text-wrap: balance; }
+.portada p { color: var(--muted); margin: 0 auto 22px; max-width: 34rem; text-wrap: balance; }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.ideas button { border-radius: var(--hoja); padding: 9px 18px; background: var(--vidrio); border-color: var(--line); }
+.ideas button:hover { background: var(--user); border-color: var(--jade-2); }
+
+.alFinal {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 150px; z-index: 4;
+  border-radius: 999px; padding: 6px 14px; box-shadow: var(--shadow); background: var(--surface);
+}
+
+/* ---------- redactar ---------- */
+footer { padding: 4px max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) 16px; }
+.estado { max-width: 760px; margin: 0 auto 6px; display: flex; align-items: center; gap: 8px; font-size: .82rem; color: var(--muted); min-height: 1.4em; }
+.punto { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+.punto.listo { background: var(--jade-2); }
+.punto.ocupado { background: var(--gold); animation: latido 1s ease-in-out infinite; }
+.punto.mal { background: var(--crimson); }
+/* «está escribiendo»: vírgulas de la palabra, como en los códices, que salen una tras otra */
+.plumas { display: inline-flex; gap: 1px; align-items: center; height: 14px; }
+.plumas i { width: 13px; height: 13px; background: var(--jade-2); -webkit-mask: var(--voluta) no-repeat center / contain; mask: var(--voluta) no-repeat center / contain; animation: voluta 1.5s ease-in-out infinite; opacity: .2; }
+.plumas i:nth-child(2) { animation-delay: .25s; background: var(--maya); }
+.plumas i:nth-child(3) { animation-delay: .5s; background: var(--crimson); }
+@keyframes voluta { 0%, 100% { opacity: .2; transform: translateX(-2px) scale(.85); } 45% { opacity: 1; transform: none; } }
+.adjuntos { max-width: 760px; margin: 0 auto 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.adjunto { position: relative; }
+.adjunto img { width: 64px; height: 64px; object-fit: cover; border-radius: 18px; border: 1px solid var(--line); display: block; }
+.adjunto button { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; padding: 0; border-radius: 50%; font-size: .8rem; line-height: 1; }
+.caja {
+  max-width: 760px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end;
+  background: var(--vidrio); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid var(--line); border-radius: 26px; padding: 8px 8px 8px 10px; box-shadow: var(--shadow);
+}
+.caja.arrastre { border-color: var(--jade-2); border-style: dashed; }
+.caja:focus-within { border-color: var(--jade-2); }
+body.fantasma .caja { border-color: var(--ghost); }
+.clip { border: 0; background: transparent; padding: 7px 8px; border-radius: 50%; color: var(--muted); }
+.clip:hover { color: var(--jade); }
+textarea {
+  flex: 1; min-width: 0; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink);
+  font: inherit; line-height: 1.5; max-height: 40vh; padding: 6px 0;
+}
+.enviar { background: linear-gradient(120deg, var(--crimson), #d0483f); border-color: transparent; color: #fff; border-radius: 999px; padding: 9px 20px; font-weight: 600; box-shadow: 0 6px 16px rgba(179, 35, 45, .22); }
+.enviar:hover { filter: brightness(1.08); border-color: transparent; }
+.detener { border-radius: 999px; padding: 8px 16px; }
+.pie { max-width: 760px; margin: 6px auto 0; font-size: .72rem; color: var(--muted); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* ---------- docs/68: archivos, fuentes, herramientas, modo agente ---------- */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.msg.yo .chips { justify-content: flex-end; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; border: 1px solid var(--line); background: var(--surface);
+  border-radius: 999px; padding: 3px 10px; color: var(--ink); text-decoration: none; max-width: 100%; overflow-wrap: anywhere;
+}
+a.chip:hover { border-color: var(--jade-2); }
+.chip button { border: 0; background: transparent; padding: 0 0 0 2px; font-size: .9rem; line-height: 1; color: var(--muted); }
+.fuentes { font-size: .76rem; color: var(--muted); margin-top: 4px; text-align: right; }
+.herr { border: 1px solid var(--line); border-left: 3px solid var(--gold); border-radius: 18px; background: var(--surface); padding: 8px 12px; margin: .5em 0 .9em; }
+.herr.hecho { border-left-color: var(--jade-2); }
+.herr.sub { margin-left: 1.6em; }
+.herr.error, .herr.rechazado { border-left-color: var(--crimson); }
+.herr-cab { display: flex; justify-content: space-between; gap: 10px; font-size: .82rem; font-weight: 600; }
+.herr-estado { font-weight: 400; color: var(--muted); }
+.herr-exp { font-size: .78rem; color: var(--muted); overflow-wrap: anywhere; white-space: pre-wrap; }  /* docs/77: el cambio de una edición ocupa varias líneas */
+.herr-args pre, .herr-res pre {
+  background: var(--code); border-radius: 8px; padding: 8px 10px; margin: 6px 0 0; overflow-x: auto; max-height: 320px;
+  font: .8rem/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre;
+}
+.herr-args .arg { font-size: .82rem; margin-top: 4px; overflow-wrap: anywhere; }
+.herr-bot { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+.herr-bot button { border-radius: 999px; }
+.herr-bot .si { background: var(--jade); border-color: var(--jade); color: var(--sobre-jade); font-weight: 600; }
+.herr-bot .no { border-color: var(--crimson); color: var(--crimson); }
+.herr-bot span { font-size: .76rem; color: var(--muted); }
+.herr-res { margin-top: 6px; font-size: .8rem; }
+.herr-res summary { cursor: pointer; color: var(--muted); }
+.agenteL { display: inline-flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--muted); cursor: pointer; white-space: nowrap; user-select: none; }
+.agenteL input { accent-color: var(--jade-2); width: 16px; height: 16px; }
+body.agente .agenteL { color: var(--jade); font-weight: 600; }
+body.agente header { box-shadow: inset 0 -2px 0 var(--gold); }
+.zona { border: 1.5px dashed var(--line); border-radius: var(--hoja); padding: 14px; text-align: center; color: var(--muted); font-size: .85rem; margin: 10px 0; cursor: pointer; }
+.zona.arrastre { border-color: var(--jade-2); color: var(--jade); }
+
+/* ---------- docs/69: modelos ---------- */
+.modelo { border: 1px solid var(--line); border-radius: var(--hoja); padding: 12px 16px; margin: 10px 0; background: var(--bg); }
+.modelo.activo { border-color: var(--jade-2); box-shadow: inset 3px 0 0 var(--jade-2); }
+.modelo h3 { margin: 0; font-size: 1rem; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.modelo .sello2 { font-size: .72rem; font-weight: 600; color: var(--jade); border: 1px solid var(--jade-2); border-radius: 999px; padding: 1px 8px; }
+.modelo .datos { font-size: .8rem; color: var(--muted); margin: 4px 0 8px; }
+.modelo .botones { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.modelo .botones button { border-radius: 999px; }
+.modelo .usar { background: var(--jade); border-color: var(--jade); color: var(--sobre-jade); font-weight: 600; }
+.barra-p { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin: 8px 0 4px; }
+.barra-p i { display: block; height: 100%; background: linear-gradient(90deg, var(--jade-2), var(--maya)); }
+
+/* ---------- memoria ---------- */
+dialog {
+  border: 1px solid var(--line); border-radius: 28px; background: var(--surface); color: var(--ink);
+  max-width: min(640px, 92vw); width: 100%; padding: 20px 22px; box-shadow: var(--shadow);
+}
+dialog::backdrop { background: rgba(0, 0, 0, .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+dialog h2 { margin: 0 0 4px; font-size: 1.3rem; }
+dialog h2::after { content: ""; display: block; height: 12px; margin-top: 6px; background: linear-gradient(90deg, var(--jade-2), var(--maya), transparent); opacity: .6; -webkit-mask: var(--onda) repeat-x left center; mask: var(--onda) repeat-x left center; }
+dialog ol { padding-left: 1.3em; max-height: 50vh; overflow-y: auto; }
+dialog li { margin-bottom: .5em; }
+dialog .ruta { font: .78rem Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+
+@media (max-width: 820px) {
+  aside { position: fixed; inset: 0 auto 0 0; z-index: 20; transform: translateX(-105%); transition: transform .2s; box-shadow: var(--shadow); }
+  body.lado-abierto aside { transform: none; }
+  .menu { display: inline-block; }
+  .titulo p { display: none; }
+  .msg.yo .cuerpo { max-width: 92%; }
+}
+
+/* ---------- docs/97: aspecto más moderno, más ancho y más grande; quetzales más grandes ---------- */
+:root { --ancho: min(1180px, 100%); --radio: 22px; }
+body { font: 17.5px/1.68 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; }
+.barra, .hilo, .estado, .adjuntos, .caja, .pie { max-width: var(--ancho); }
+main { padding: 28px max(28px, env(safe-area-inset-right, 0px)) 18px 28px; }
+footer { padding-left: 28px; padding-right: max(28px, env(safe-area-inset-right, 0px)); }
+header { padding-left: 28px; padding-right: max(28px, env(safe-area-inset-right, 0px)); }
+.hilo { gap: 30px; }
+/* la marca y el título */
+.marca { width: 60px; height: 60px; filter: drop-shadow(0 6px 14px var(--niebla-a)); }
+.titulo h1 { font-size: 2rem; letter-spacing: -.01em; background: linear-gradient(100deg, var(--jade) 10%, var(--maya) 55%, var(--crimson) 95%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.titulo p { font-size: .84rem; }
+/* los mensajes */
+.msg.q .avatar { width: 56px; height: 56px; padding: 6px; border-radius: 18px; box-shadow: 0 8px 22px var(--niebla-a); }
+.msg.q .cuerpo {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px var(--radio) var(--radio) var(--radio);
+  padding: 14px 22px 16px; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset, 0 10px 30px rgba(27, 42, 35, .06);
+}
+.msg.q .nombre { font-size: .8rem; margin-bottom: 6px; }
+.msg.yo .cuerpo {
+  max-width: 78%; padding: 12px 20px; border-radius: var(--radio) var(--radio) 6px var(--radio);
+  background: linear-gradient(135deg, var(--user), color-mix(in srgb, var(--user) 70%, var(--maya) 12%)); box-shadow: 0 8px 24px rgba(27, 42, 35, .07);
+}
+.cuerpo h3, .cuerpo h4 { font-size: 1.15em; }
+.cuerpo pre { border-radius: 14px; border: 1px solid var(--line); }
+/* la portada */
+.sello { width: 210px; height: 210px; }
+.sello .marca { width: 132px; height: 132px; }
+.portada h2 { font-size: 2.6rem; letter-spacing: -.015em; }
+.portada p { font-size: 1.05rem; max-width: 44rem; }
+.ideas button { padding: 11px 22px; font-size: .95rem; transition: transform .15s, box-shadow .15s, background .15s; }
+.ideas button:hover { transform: translateY(-2px); box-shadow: 0 10px 24px var(--niebla-a); }
+/* la caja de escribir */
+.caja { border-radius: 30px; padding: 10px 10px 10px 14px; box-shadow: 0 14px 40px rgba(27, 42, 35, .10), 0 0 0 4px transparent; transition: box-shadow .2s, border-color .2s; }
+.caja:focus-within { box-shadow: 0 14px 40px rgba(27, 42, 35, .12), 0 0 0 4px var(--niebla-a); }
+textarea { font-size: 1.02rem; }
+.enviar { padding: 11px 26px; font-size: .95rem; }
+button { border-radius: 12px; transition: border-color .15s, background .15s, transform .15s; }
+aside .acciones button, .memoriaB { border-radius: 14px; }
+.memoriaB:hover { transform: translateX(2px); }
+/* el estado mientras escribe: las vírgulas, más grandes, y el contador de tokens */
+.estado { font-size: .9rem; }
+.plumas { height: 20px; gap: 2px; }
+.plumas i { width: 19px; height: 19px; }
+.contador {
+  display: inline-flex; align-items: baseline; gap: 5px; margin-left: 6px; padding: 2px 12px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); font-variant-numeric: tabular-nums; color: var(--ink); box-shadow: var(--shadow);
+}
+.contador b { font-weight: 650; color: var(--jade); min-width: 2.5ch; text-align: right; }
+.contador small { color: var(--muted); font-size: .78em; }
+/* los controles de la cabecera: modo agente, temperatura y GPU */
+.controles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+.control { display: inline-flex; align-items: center; gap: 8px; font-size: .82rem; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; white-space: nowrap; user-select: none; }
+.control input[type="range"] { width: 110px; accent-color: var(--maya); }
+.control output { font-variant-numeric: tabular-nums; color: var(--ink); min-width: 3.2ch; font-weight: 600; }
+.control.encendido { color: var(--jade); border-color: var(--jade-2); }
+.interruptor { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--line); position: relative; cursor: pointer; transition: background .2s; margin: 0; }
+.interruptor::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .2s; }
+.interruptor:checked { background: var(--jade-2); }
+.interruptor:checked::after { transform: translateX(14px); }
+.interruptor:disabled { opacity: .45; cursor: default; }
+.agenteL input.interruptor { width: 34px; height: 20px; }
+[hidden] { display: none !important; }
+@media (max-width: 820px) {
+  main, footer, header { padding-left: 14px; padding-right: 14px; }
+  .msg.q .avatar { width: 40px; height: 40px; }
+  .msg.q .cuerpo { padding: 12px 14px; }
+  .control input[type="range"] { width: 70px; }
+}
+
+/* ---------- docs/102: descripciones en el lado, «Chat», importar/exportar, actualizaciones y modo GPU ---------- */
+aside { overflow-y: auto; }
+.lista { min-height: 140px; }
+aside .acciones button, .memoriaB { align-items: flex-start; }
+.txt { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.txt b { font-weight: 600; }
+.txt small { font-size: .72rem; color: var(--muted); font-weight: 400; margin-top: 2px; text-wrap: pretty; }
+aside .nueva .txt small { color: inherit; opacity: .85; }
+aside .acciones .icono, .memoriaB .icono { flex: none; margin-top: 1px; vertical-align: 0; }
+.memoriaB { padding: 7px 12px; }
+aside .desc { margin: 0 4px 4px; font-size: .72rem; color: var(--muted); line-height: 1.3; }
+dialog h3 { font-size: .95rem; margin: 16px 0 4px; }
+.fila-bot { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.fila-bot .principal-b { background: var(--jade); border-color: var(--jade); color: var(--sobre-jade); font-weight: 600; border-radius: 999px; }
+.aviso-perm { color: var(--crimson); font-weight: 600; }
+.qg { display: none; }
+.sello .gota.tres { display: none; }
+
+/* modo GPU: oscuro con letras blancas; el quetzal grande cambia y su onda gira más rápido */
+body { transition: background-color .5s, color .5s; }
+body.gpu {
+  --bg: #050b09; --surface: #0e1814; --side: #09120f; --ink: #ffffff; --muted: #c2d1c9; --line: #22332c;
+  --jade: #5fe3b0; --jade-2: #35c28c; --crimson: #ff5f6b; --gold: #ecc86a; --user: #12342a; --code: #101e19;
+  --ghost: #c6c1f2; --ghost-bg: #17182b; --maya: #5ccbf0; --fibras: none; --sobre-jade: #022016;
+  --niebla-a: rgba(53, 194, 140, .22); --niebla-b: rgba(92, 203, 240, .16); --niebla-c: rgba(236, 200, 106, .10); --vidrio: rgba(9, 17, 14, .80);
+  --shadow: 0 1px 2px rgba(0, 0, 0, .45), 0 10px 30px rgba(0, 0, 0, .40);
+  color-scheme: dark;
+}
+body.gpu .qn { display: none; }
+body.gpu aside .nueva { background: linear-gradient(120deg, #0f8a62, #12708a); color: #fff; }
+body.gpu .sello .marca { width: 150px; height: 150px; }
+body.gpu .qg { display: inline; }
+body.gpu .titulo h1 { background: linear-gradient(100deg, #ffffff 35%, var(--jade) 75%, var(--maya)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+body.gpu .msg.q .cuerpo { box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+body.gpu .msg.yo .cuerpo { box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+body.gpu .caja { box-shadow: 0 14px 40px rgba(0, 0, 0, .45), 0 0 0 4px transparent; }
+body.gpu .caja:focus-within { box-shadow: 0 14px 40px rgba(0, 0, 0, .45), 0 0 0 4px var(--niebla-a); }
+/* el quetzal pequeño y los iconos junto al texto: aro de luz, sin cambiar de tamaño */
+body.gpu .msg.q .avatar { background: radial-gradient(circle at 35% 30%, #1d4d3d, #0b1d17 70%); box-shadow: 0 0 0 1px rgba(95, 227, 176, .45), 0 0 22px rgba(53, 194, 140, .35); }
+body.gpu .marca { filter: drop-shadow(0 0 10px rgba(95, 227, 176, .45)); }
+body.gpu aside .icono, body.gpu .clip .icono { color: var(--jade); filter: drop-shadow(0 0 4px rgba(95, 227, 176, .45)); }
+body.gpu .msg.q .nombre::before { background: linear-gradient(135deg, var(--jade), var(--maya)); }
+/* la onda alrededor del quetzal grande: gira (antes sólo se mecía) y más rápido */
+body.gpu .sello .gota { animation-duration: 6s; }
+body.gpu .sello .gota.dos { animation: girar 4s linear infinite; inset: -14px; opacity: .8; box-shadow: inset 0 0 0 1.5px var(--jade-2), 0 0 26px rgba(53, 194, 140, .25); }
+body.gpu .sello .gota.tres {
+  display: block; inset: -26px; opacity: .9; background: conic-gradient(from 0deg, transparent 0 8%, var(--jade) 18%, transparent 30% 46%, var(--maya) 58%, transparent 70% 82%, var(--gold) 92%, transparent);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  border-radius: 50%; box-shadow: none; animation: girar 2.2s linear infinite reverse;
+}
+body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opacity: .9; }
+/* la cola: mensajes escritos mientras Quetzal responde; se mandan solos, en orden, al terminar */
+.cola { max-width: var(--ancho); margin: 0 auto 8px; display: flex; flex-direction: column; gap: 6px; }
+.cola-cab { font-size: .75rem; color: var(--muted); padding-left: 6px; }
+.cola-item { display: flex; align-items: center; gap: 6px; background: var(--vidrio); border: 1px dashed var(--jade-2); border-radius: 16px; padding: 4px 6px 4px 14px; font-size: .9rem; }
+.cola-item .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cola-item .n { color: var(--muted); font-size: .75rem; white-space: nowrap; }
+.cola-item button { border: 0; background: transparent; padding: 0; width: 30px; height: 30px; border-radius: 50%; color: var(--muted); display: grid; place-items: center; flex: none; }
+.cola-item button:hover { color: var(--jade); background: var(--surface); }
+.cola-item button.quita:hover { color: var(--crimson); }
+@keyframes girar { to { transform: rotate(360deg); } }
+@keyframes fluir { to { -webkit-mask-position: 120px center; mask-position: 120px center; } }
+@media (prefers-reduced-motion: reduce) { body.gpu .sello .gota, body.gpu .friso, body.gpu aside .onda { animation: none; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="quetzal" viewBox="0 0 64 64">
+    <path d="M27 33 C22 42 16 51 6 60 C15 56 22 50 28 42" fill="none" stroke="var(--jade)" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M30 35 C28 46 23 55 14 62 C24 58 30 50 33 41" fill="none" stroke="var(--jade-2)" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M38 10 C44 8 50 12 50 18 C50 24 47 28 44 31 C42 38 36 42 29 41 C26 36 27 29 31 23 C32 17 34 12 38 10 Z" fill="var(--jade)"/>
+    <path d="M33 4 C36 5 38 7 38 10 C36 8 33 7 30 7 C31 6 32 5 33 4 Z M36 3 C39 4 41 7 41 10 C40 8 38 6 35 5 Z" fill="var(--jade-2)"/>
+    <path d="M44 31 C42 38 36 42 29 41 C31 36 36 32 44 31 Z" fill="var(--crimson)"/>
+    <path d="M50 16 L55 18 L50 19.5 Z" fill="var(--gold)"/>
+    <circle cx="44.5" cy="15.5" r="1.7" fill="var(--surface)"/>
+    <circle cx="44.8" cy="15.6" r=".8" fill="var(--ink)"/>
+  </symbol>
+  <!-- docs/102: los quetzales del modo GPU (colores propios: son una imagen, no siguen al tema) -->
+  <defs>
+    <linearGradient id="qgCuerpo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4af0b4"/><stop offset=".45" stop-color="#14a374"/><stop offset="1" stop-color="#0a5f74"/></linearGradient>
+    <linearGradient id="qgAla" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f7d5c"/><stop offset="1" stop-color="#083f4c"/></linearGradient>
+    <linearGradient id="qgCola" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fe0a6"/><stop offset=".55" stop-color="#1a9a96"/><stop offset="1" stop-color="#3a6ff0" stop-opacity=".85"/></linearGradient>
+    <linearGradient id="qgPecho" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a74"/><stop offset="1" stop-color="#c8173a"/></linearGradient>
+    <linearGradient id="qgCresta" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#1fbf86"/><stop offset="1" stop-color="#b8ffe0"/></linearGradient>
+    <radialGradient id="qgHalo"><stop offset="0" stop-color="#5fe3b0" stop-opacity=".35"/><stop offset="1" stop-color="#5fe3b0" stop-opacity="0"/></radialGradient>
+  </defs>
+  <symbol id="quetzalG" viewBox="0 0 128 128">
+    <circle cx="78" cy="52" r="46" fill="url(#qgHalo)"/>
+    <path d="M24 92C44 88 76 90 112 84" fill="none" stroke="#9a7440" stroke-width="3.2" stroke-linecap="round"/>
+    <path d="M86 86c4 3 9 3 13 1" fill="none" stroke="#9a7440" stroke-width="2" stroke-linecap="round"/>
+    <path d="M60 79C50 90 36 101 18 115C12 120 8 124 7 126C10 126 14 123 20 118C38 104 53 93 64 83Z" fill="url(#qgCola)"/>
+    <path d="M64 81C59 97 48 111 32 125C30 127 32 128 35 126C51 114 62 100 68 85Z" fill="url(#qgCola)" opacity=".9"/>
+    <path d="M61 80C52 87 43 91 33 91C28 91 26 95 30 96C42 98 54 93 64 84Z" fill="url(#qgCola)" opacity=".75"/>
+    <path d="M78 22C91 20 99 29 98 40C97 50 91 58 85 64C80 75 71 84 61 85C56 79 56 67 61 56C64 43 68 27 78 22Z" fill="url(#qgCuerpo)"/>
+    <path d="M97 43C97 53 91 62 85 66C81 76 73 84 64 87C69 78 76 69 81 60C86 53 92 48 97 43Z" fill="url(#qgPecho)"/>
+    <path d="M63 49C73 47 82 53 84 61C79 73 70 81 61 84C58 74 58 60 63 49Z" fill="url(#qgAla)"/>
+    <path d="M65 56C71 57 77 61 79 66M63 64C69 66 73 70 75 74M63 72C66 74 69 77 70 80" fill="none" stroke="#7ff5c8" stroke-opacity=".55" stroke-width="1.3" stroke-linecap="round"/>
+    <path d="M73 25C71 17 75 11 81 9C79 13 79 17 81 22Z M78 23C78 15 84 9 90 9C86 13 85 17 86 22Z M83 22C86 15 92 12 98 14C93 16 91 19 90 24Z" fill="url(#qgCresta)"/>
+    <path d="M96 34L105.5 37.2L96 40.2Z" fill="#f0c25a"/>
+    <circle cx="89" cy="33" r="3.4" fill="#ffffff"/>
+    <circle cx="89.6" cy="33.2" r="1.9" fill="#06120e"/>
+    <circle cx="90.3" cy="32.4" r=".6" fill="#ffffff"/>
+  </symbol>
+  <symbol id="quetzalP" viewBox="0 0 64 64">
+    <path d="M29 40C24 49 16 56 5 62C16 61 26 54 33 44Z" fill="url(#qgCola)"/>
+    <path d="M33 42C30 51 24 58 15 63C26 62 33 55 37 45Z" fill="url(#qgCola)" opacity=".85"/>
+    <path d="M40 11C47 10 52 15 51 22C50 28 46 32 43 35C41 41 35 45 29 44C27 39 28 33 31 28C32 21 35 13 40 11Z" fill="url(#qgCuerpo)"/>
+    <path d="M51 23C50 30 46 34 43 37C41 41 36 44 32 45C35 40 39 36 41 32C44 29 48 26 51 23Z" fill="url(#qgPecho)"/>
+    <path d="M32 27C37 26 41 29 42 33C40 38 35 42 30 43C29 38 29 31 32 27Z" fill="url(#qgAla)"/>
+    <path d="M37 12C36 8 38 5 42 4C41 6 41 9 42 11Z M41 11C42 7 45 4 49 5C46 7 45 9 45 12Z" fill="url(#qgCresta)"/>
+    <path d="M50.5 17L56 19L50.5 21Z" fill="#f0c25a"/>
+    <circle cx="46" cy="17.5" r="2" fill="#ffffff"/>
+    <circle cx="46.4" cy="17.6" r="1.1" fill="#06120e"/>
+  </symbol>
+  <symbol id="chatI" viewBox="0 0 24 24">
+    <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17H11l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+    <path d="M8.5 13.5C7.8 10.5 10.2 8.6 12.6 9.6C14.4 10.4 13.6 12.8 11.9 12.3C10.9 12 11.2 10.9 12.1 11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="cajaI" viewBox="0 0 24 24">
+    <path d="M4 13v5.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V13 M8.5 8.5L12 5l3.5 3.5 M12 5v9.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="enviarI" viewBox="0 0 24 24">
+    <path d="M4 11.6L19.6 4.6c.6-.3 1.2.3.9.9L13.6 21c-.3.6-1.1.5-1.3-.1l-1.8-6.4-6.4-1.8c-.6-.2-.7-1-.1-1.3z M10.5 14.5l4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="editarI" viewBox="0 0 24 24">
+    <path d="M14.5 5.5l4 4L9 19H5v-4z M12.5 7.5l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="fantasmaI" viewBox="0 0 24 24">
+    <path d="M12 3a7 7 0 0 0-7 7v10l2.3-1.6L9.6 20l2.4-1.6 2.4 1.6 2.3-1.6L19 20V10a7 7 0 0 0-7-7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+    <circle cx="9.5" cy="10.5" r="1.2" fill="currentColor"/><circle cx="14.5" cy="10.5" r="1.2" fill="currentColor"/>
+  </symbol>
+  <symbol id="clipI" viewBox="0 0 24 24">
+    <path d="M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8l-8.4 8.4a1.7 1.7 0 0 1-2.4-2.4l7.7-7.7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="borrarI" viewBox="0 0 24 24">
+    <path d="M4.5 7h15 M9.5 7V5.2c0-.7.5-1.2 1.2-1.2h2.6c.7 0 1.2.5 1.2 1.2V7 M6.5 7l.9 11.6c.1 1 .9 1.9 2 1.9h5.2c1.1 0 1.9-.9 2-1.9L17.5 7 M10.3 11v5.5 M13.7 11v5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="capasI" viewBox="0 0 24 24">
+    <path d="M12 3.5l8.5 4.3-8.5 4.3-8.5-4.3z M3.5 12.2l8.5 4.3 8.5-4.3 M3.5 16.4l8.5 4.3 8.5-4.3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="libroI" viewBox="0 0 24 24">
+    <path d="M4 5.5C6.5 4 9.5 4 12 5.5 14.5 4 17.5 4 20 5.5V19c-2.5-1.5-5.5-1.5-8 0-2.5-1.5-5.5-1.5-8 0z M12 5.5V19" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="memoriaI" viewBox="0 0 24 24">
+    <path d="M5 4h11l3 3v13H5z M8 4v5h7V4 M8 14h8 M8 17h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+  </symbol>
+</svg>
+
+<aside id="lado">
+  <div class="acciones">
+    <button class="nueva" id="nueva"><span aria-hidden="true">＋</span> <span class="txt"><b>Nueva plática</b><small>Se guarda y Quetzal la recuerda</small></span></button>
+    <button id="nuevoFantasma"><svg class="icono"><use href="#chatI"/></svg> <span class="txt"><b>Chat</b><small>Rápido: no se guarda ni se recuerda</small></span></button>
+  </div>
+  <div class="onda" aria-hidden="true"></div>
+  <h3>Pláticas</h3>
+  <p class="desc">Guardadas en este equipo; el bote las manda a la papelera.</p>
+  <div class="lista" id="lista"><div class="vacia">Todavía no hay pláticas guardadas.</div></div>
+  <button class="memoriaB" id="bibliotecaB"><svg class="icono"><use href="#libroI"/></svg> <span class="txt"><b>Biblioteca</b><small>Documentos que Quetzal consulta</small></span></button>
+  <button class="memoriaB" id="modelosB"><svg class="icono"><use href="#capasI"/></svg> <span class="txt"><b>Modelos</b><small>Elegir, descargar y comprobar</small></span></button>
+  <button class="memoriaB" id="memoriaB"><svg class="icono"><use href="#memoriaI"/></svg> <span class="txt"><b>Memoria de Quetzal</b><small>Lo que recuerda de otras pláticas</small></span></button>
+  <button class="memoriaB" id="cambiosB"><svg class="icono"><use href="#borrarI"/></svg> <span class="txt"><b>Cambios del agente</b><small>Revisar y deshacer lo que escribió</small></span></button>
+  <button class="memoriaB" id="conectoresB" hidden><svg class="icono"><use href="#capasI"/></svg> <span class="txt"><b>Conectores</b><small>Herramientas extra y actualizaciones</small></span></button>
+  <button class="memoriaB" id="datosB"><svg class="icono"><use href="#cajaI"/></svg> <span class="txt"><b>Importar y exportar</b><small>Respaldar o mudar pláticas y memoria</small></span></button>
+</aside>
+
+<div class="principal">
+  <header>
+    <div class="barra">
+      <button class="menu" id="menu" aria-label="Pláticas">☰</button>
+      <svg class="marca" aria-hidden="true"><use class="qn" href="#quetzal"/><use class="qg" href="#quetzalP"/></svg>
+      <div class="titulo">
+        <h1 class="serif">Quetzal</h1>
+        <p id="subtitulo">Yóllotl Quetzalcoatl · Qwen4-35B-A3B · en este equipo, sin internet</p>
+      </div>
+      <span class="insignia"><svg class="icono"><use href="#chatI"/></svg> Chat · no se guarda ni se recuerda</span>
+      <div class="controles">
+        <label class="control" id="tempL" title="0: siempre la palabra más probable (respuestas fijas y repetibles). Más alta: más variedad, menos precisión. Con más de 0 el motor lee el vocabulario entero en cada palabra (≈ 0,1 s más por token).">Temperatura <input type="range" id="temp" min="0" max="1.5" step="0.05" value="0"> <output id="tempV">0,00</output></label>
+        <label class="control" id="gpuL" hidden title="Aceleración GPU: la tarjeta gráfica hace una parte del cálculo junto con el procesador. Se comprueba contra el procesador; si algo no cuadra, se apaga sola."><input type="checkbox" class="interruptor" id="gpu"> GPU <small id="gpuV"></small></label>
+        <label class="agenteL control" title="Quetzal puede buscar en documentos, leer y listar archivos, escribir archivos y ejecutar comandos de PowerShell. Cada comando y cada escritura esperan tu aprobación."><input type="checkbox" class="interruptor" id="agente"> Modo agente</label>
+      </div>
+    </div>
+    <div class="friso" aria-hidden="true"></div>
+  </header>
+
+  <main id="main">
+    <div class="hilo" id="hilo"></div>
+  </main>
+  <button class="alFinal" id="alFinal" hidden>↓ Ir al final</button>
+
+  <footer>
+    <div class="estado" id="estado"><span class="punto" id="punto"></span><span id="estadoTxt">conectando…</span><span class="contador" id="contador" hidden title="Tokens que el modelo lleva escritos en esta respuesta (contando los de las herramientas)"><b id="contN">0</b><small>tokens</small><small id="contR"></small></span></div>
+    <div class="cola" id="cola" hidden></div>
+    <div class="adjuntos" id="adjuntos"></div>
+    <form class="caja" id="form" autocomplete="off">
+      <button type="button" class="clip" id="clip" title="Adjuntar imágenes, archivos de texto o documentos (PDF, Word, Excel, PowerPoint, EPUB)" aria-label="Adjuntar imágenes o archivos"><svg class="icono"><use href="#clipI"/></svg></button>
+      <input type="file" id="archivo" multiple hidden>
+      <textarea id="texto" rows="1" placeholder="Escríbele a Quetzal…" aria-label="Mensaje para Quetzal"></textarea>
+      <button type="button" class="detener" id="detener" hidden>Detener</button>
+      <button type="submit" class="enviar" id="enviar">Enviar</button>
+    </form>
+    <div class="pie">
+      <span>Enter envía · Mayús+Enter salto de línea · arrastra o pega imágenes, archivos de texto y documentos (PDF, Word, Excel, PowerPoint, EPUB…)</span>
+      <span id="medida"></span>
+    </div>
+    <div class="pie" id="licencia">
+      <span>Quetzal · © 2026 tezcatl-iztli · Licencia doble: AGPL-3.0 y comercial · Sin garantía · <a href="https://github.com/tezcatl-iztli/quetzal" target="_blank" rel="noopener noreferrer" style="color:inherit">Código fuente y licencias</a><br>Si modificas Quetzal, conserva «Basado en Quetzal, de tezcatl-iztli» e indica que lo modificaste y la fecha.</span>
+    </div>
+  </footer>
+</div>
+
+<dialog id="bibliotecaD">
+  <h2 class="serif">Biblioteca de Quetzal</h2>
+  <p class="nota">Documentos que Quetzal consulta en todas las pláticas (texto, PDF, Word, Excel, PowerPoint, OpenDocument y EPUB): busca los fragmentos más parecidos a tu pregunta y te dice de qué archivo y líneas salieron. También puedes copiar archivos a la carpeta directamente.</p>
+  <div class="zona" id="zonaB">Arrastra aquí documentos o haz clic para elegirlos</div>
+  <input type="file" id="archivoB" multiple hidden>
+  <ol id="bibliotecaL"></ol>
+  <p class="ruta" id="bibliotecaR"></p>
+  <form method="dialog"><button>Cerrar</button></form>
+</dialog>
+
+<dialog id="cambiosD">
+  <h2 class="serif">Cambios del agente</h2>
+  <p class="nota">Lo que el agente escribió con tu aprobación. «Deshacer» devuelve el archivo exactamente a como estaba, sólo si nadie lo cambió después; si no, lo dice y no toca nada. Lo que el agente creó no se borra: se aparta.</p>
+  <h3>En la carpeta de trabajo</h3>
+  <ol id="cambiosT"></ol>
+  <h3>Fuera de la carpeta de trabajo</h3>
+  <ol id="cambiosH"></ol>
+  <h3>Puntos de restauración de la carpeta de trabajo</h3>
+  <p class="nota">Antes de cada comando que corre sin preguntarte se guarda cómo estaba la carpeta de trabajo. «Volver aquí» la deja exactamente así (lo de ahora queda guardado en otro punto, así que también se puede deshacer).</p>
+  <ol id="cambiosP"></ol>
+  <div id="carpetaZ" hidden>
+    <h3>Qué guarda la carpeta de trabajo</h3>
+    <p class="nota">Si el agente dejó en la carpeta algo tuyo, una orden con internet te pide permiso cada vez, en cualquier plática.</p>
+    <p id="carpetaE"></p>
+  </div>
+  <p class="ruta" id="cambiosR"></p>
+  <form method="dialog"><button>Cerrar</button></form>
+</dialog>
+
+<dialog id="conectoresD">
+  <h2 class="serif">Conectores</h2>
+  <p class="nota">Herramientas que se añaden sin tocar Quetzal: cada una es una carpeta con su programa, su descripción y sus pruebas. Sólo se usan en modo agente y sólo las que apruebes. Cada una corre en su propia caja: no ve tus archivos y sólo tiene internet si lo declara. Si cambia un solo byte de su carpeta, deja de estar aprobada.</p>
+  <ol id="conectoresL"></ol>
+  <p class="ruta" id="conectoresR"></p>
+  <h3>Actualizaciones</h3>
+  <p class="nota">Una versión nueva de un conector se deja en su carpeta de actualizaciones (abajo). Aquí se ve junto a la que está en uso y se avisa si pide más permisos. «Probar y aplicar» corre sus pruebas en su caja; sólo si pasan entra en lugar de la de ahora, ya aprobada, y la anterior se guarda aparte (no se borra). Si algo falla, todo queda como estaba.</p>
+  <ol id="conectoresA"></ol>
+  <div class="fila-bot"><button type="button" id="conectoresBuscar">Buscar de nuevo</button><span class="ruta" id="conectoresAR"></span></div>
+  <pre class="ruta" id="conectoresI" hidden></pre>
+  <form method="dialog"><button>Cerrar</button></form>
+</dialog>
+
+<dialog id="datosD">
+  <h2 class="serif">Importar y exportar</h2>
+  <p class="nota">Lleva tus pláticas guardadas y la memoria de Quetzal a un solo archivo (.json), para respaldarlas o pasarlas a otro equipo con Quetzal. Van los textos completos; las imágenes y los archivos adjuntos no (sólo su nombre). Tampoco van los ajustes ni los conectores aprobados.</p>
+  <h3>Exportar</h3>
+  <div class="fila-bot"><button type="button" class="principal-b" id="exportarB">Exportar pláticas y memoria</button><span class="nota" id="exportarR"></span></div>
+  <h3>Importar</h3>
+  <p class="nota">No reemplaza nada: una plática que ya está igual se salta, y una distinta con el mismo nombre entra como nueva. Las pláticas importadas entran sin modo agente. De la memoria sólo se añaden los recuerdos que no tenías.</p>
+  <div class="zona" id="zonaI">Arrastra aquí un archivo exportado de Quetzal o haz clic para elegirlo</div>
+  <input type="file" id="archivoI" accept=".json,application/json" hidden>
+  <form method="dialog"><button>Cerrar</button></form>
+</dialog>
+
+<dialog id="modelosD">
+  <h2 class="serif">Modelos</h2>
+  <p class="nota">Los modelos que Quetzal sabe usar. Cada uno se descarga ya preparado en el formato del motor Yóllotl Quetzalcoatl (no hay que cuantizar nada) y se comprueba archivo por archivo con su CRC32C. Al elegir otro, el motor se reinicia con él (1,5–2 minutos).</p>
+  <div id="modelosL"></div>
+  <form method="dialog"><button>Cerrar</button></form>
+</dialog>
+
+<dialog id="memoriaD">
+  <h2 class="serif">Memoria de Quetzal</h2>
+  <p class="nota">Al empezar otra plática, Quetzal resume la anterior en una o dos frases y la guarda aquí. Lo que se escribe en «Chat» no se recuerda.</p>
+  <ol id="memoriaL"></ol>
+  <p class="ruta" id="memoriaR"></p>
+  <form method="dialog"><button>Cerrar</button></form>
+</dialog>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const hilo = $("hilo"), main = $("main"), texto = $("texto"), form = $("form");
+  const enviarB = $("enviar"), detenerB = $("detener"), alFinal = $("alFinal"), agenteC = $("agente");
+  let actual = { id: null, fantasma: false };  // la plática abierta
+  let ocupado = false, ctrl = null, seguir = true;
+  let adjuntos = [];  // imágenes {nombre, tipo, datos, ancho, alto, url} y archivos {nombre, datos, bytes, archivo: true}
+  const PLUMAS = '<span class="plumas"><i></i><i></i><i></i></span> ';
+
+  // ---------- estado (junto a la caja de escribir) ----------
+  function marcar(tipo, html) { $("punto").className = "punto " + tipo; $("estadoTxt").innerHTML = html; }
+  const num = (x, d) => Number(x).toLocaleString("es", { minimumFractionDigits: d, maximumFractionDigits: d });
+  const tam = (b) => b < 1024 ? b + " B" : b < 1048576 ? num(b / 1024, 1) + " KB" : num(b / 1048576, 1) + " MB";
+  async function estado() {
+    try {
+      const e = await (await fetch("/api/estado", { cache: "no-store" })).json();
+      if (e.modelo) $("subtitulo").textContent = `Yóllotl Quetzalcoatl · ${e.modelo} · en este equipo, sin internet`;
+      if (!e.motor && e.aviso_motor && !e.ocupado) { marcar("mal", ""); $("estadoTxt").textContent = e.aviso_motor + " (se vuelve a intentar solo cada 15 s)"; return; }  // docs/70: el agente de equipo dijo «aquí no»
+      if (!e.motor) { marcar(e.ocupado ? "ocupado" : "mal", e.ocupado ? "Quetzal está ocupado" : "el motor no responde todavía (¿se está cargando?)"); return; }
+      if (e.aviso_huella) marcar("mal", "listo, pero " + esc(e.aviso_huella));  // docs/106 (A3): la huella de arranque no es la del catálogo
+      else marcar("listo", "listo");
+      const u = e.motor.ultima;
+      $("medida").textContent = (u && u.tokens ? `última: ${u.tokens} tokens · ${num(u.s_por_token, 2)} s/token · ` : "") +
+        `${e.memoria} recuerdos · ${e.platicas} pláticas`;
+    } catch { marcar("mal", "sin conexión con la interfaz"); }
+  }
+
+  // ---------- formato (todo se escapa antes) ----------
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // ---- TEX inicio: fórmulas $…$, $$…$$, \(…\), \[…\] → HTML con símbolos de verdad (conversor propio, sin bibliotecas de fuera).
+  // Todo el texto se escapa; las únicas etiquetas son las que pone el conversor. Lo que no conoce lo deja visible (\comando).
+  const tex = (() => {
+    const GRIEGAS = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ϵ", varepsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", vartheta: "ϑ",
+      iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", omicron: "ο", pi: "π", varpi: "ϖ", rho: "ρ", varrho: "ϱ", sigma: "σ",
+      varsigma: "ς", tau: "τ", upsilon: "υ", phi: "ϕ", varphi: "φ", chi: "χ", psi: "ψ", omega: "ω" };
+    const SIMBOLOS = { Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Upsilon: "Υ", Phi: "Φ", Psi: "Ψ", Omega: "Ω",
+      infty: "∞", partial: "∂", nabla: "∇", checkmark: "✓", ldots: "…", dots: "…", cdots: "⋯", vdots: "⋮", ddots: "⋱", prime: "′", hbar: "ℏ",
+      ell: "ℓ", Re: "ℜ", Im: "ℑ", aleph: "ℵ", angle: "∠", emptyset: "∅", varnothing: "∅", forall: "∀", exists: "∃", nexists: "∄", neg: "¬", lnot: "¬",
+      langle: "⟨", rangle: "⟩", lfloor: "⌊", rfloor: "⌋", lceil: "⌈", rceil: "⌉", vert: "|", Vert: "‖", lvert: "|", rvert: "|", lVert: "‖", rVert: "‖",
+      degree: "°", circ: "∘", bullet: "•", star: "⋆", ast: "∗", dagger: "†", top: "⊤", bot: "⊥", triangle: "△", square: "□", Box: "□",
+      clubsuit: "♣", heartsuit: "♡", spadesuit: "♠", diamondsuit: "♢", sharp: "♯", flat: "♭", natural: "♮", infin: "∞", backslash: "∖", colon: ":",
+      lbrace: "{", rbrace: "}", lbrack: "[", rbrack: "]", "{": "{", "}": "}", "%": "%", "$": "$", "&": "&amp;", "#": "#", "_": "_", "|": "‖" };
+    const RELACIONES = { le: "≤", leq: "≤", ge: "≥", geq: "≥", leqslant: "⩽", geqslant: "⩾", ne: "≠", neq: "≠", approx: "≈", equiv: "≡", sim: "∼",
+      simeq: "≃", cong: "≅", propto: "∝", to: "→", rightarrow: "→", leftarrow: "←", gets: "←", Rightarrow: "⇒", Leftarrow: "⇐",
+      leftrightarrow: "↔", Leftrightarrow: "⇔", iff: "⟺", implies: "⟹", impliedby: "⟸", mapsto: "↦", longrightarrow: "⟶", longmapsto: "⟼",
+      Longrightarrow: "⟹", uparrow: "↑", downarrow: "↓", in: "∈", notin: "∉", ni: "∋", subset: "⊂", subseteq: "⊆", supset: "⊃", supseteq: "⊇",
+      subsetneq: "⊊", mid: "∣", nmid: "∤", parallel: "∥", perp: "⊥", ll: "≪", gg: "≫", prec: "≺", succ: "≻", preceq: "⪯", succeq: "⪰",
+      doteq: "≐", models: "⊨", vdash: "⊢", coloneqq: "≔", approxeq: "≊", asymp: "≍", lesssim: "≲", gtrsim: "≳" };
+    const BINARIOS = { pm: "±", mp: "∓", times: "×", div: "÷", cdot: "·", cup: "∪", cap: "∩", oplus: "⊕", ominus: "⊖", otimes: "⊗", odot: "⊙",
+      wedge: "∧", land: "∧", vee: "∨", lor: "∨", setminus: "∖", smallsetminus: "∖", uplus: "⊎", sqcup: "⊔", sqcap: "⊓", amalg: "⨿" };
+    const GRANDES = { int: "∫", iint: "∬", iiint: "∭", oint: "∮", oiint: "∯", sum: "∑", prod: "∏", coprod: "∐", bigcup: "⋃", bigcap: "⋂",
+      bigoplus: "⨁", bigotimes: "⨂", bigvee: "⋁", bigwedge: "⋀", bigsqcup: "⨆" };
+    const FUNCIONES = new Set(["sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth", "log", "ln",
+      "lg", "exp", "lim", "liminf", "limsup", "max", "min", "sup", "inf", "det", "dim", "ker", "deg", "gcd", "lcm", "arg", "Pr", "hom", "mod", "sgn", "tr", "rank"]);
+    const ACENTOS = { hat: "̂", widehat: "̂", tilde: "̃", widetilde: "̃", dot: "̇", ddot: "̈", vec: "⃗",
+      acute: "́", grave: "̀", breve: "̆", check: "̌", bar: "̄", mathring: "̊" };
+    const NADA = new Set(["displaystyle", "textstyle", "scriptstyle", "limits", "nolimits", "nonumber", "notag", "left.", "right.", "middle",
+      "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr", "rm", "it", "bf", "cal", "strut", "relax", "allowbreak"]);
+    const DELIMITADO = new Set(["left", "right", "big", "Big", "bigg", "Bigg", "bigl", "bigr", "Bigl", "Bigr", "biggl", "biggr", "Biggl", "Biggr", "middle"]);
+    const letras = (base, excepciones) => (s) => [...s].map((c) => {
+      if (excepciones[c]) return excepciones[c];
+      const k = c.charCodeAt(0);
+      if (k >= 65 && k <= 90) return String.fromCodePoint(base + k - 65);
+      if (k >= 97 && k <= 122 && base !== 0x1D49C) return String.fromCodePoint(base + 26 + k - 97);
+      return c;
+    }).join("");
+    const CALIGRAFICA = letras(0x1D49C, { B: "ℬ", E: "ℰ", F: "ℱ", H: "ℋ", I: "ℐ", L: "ℒ", M: "ℳ", R: "ℛ" });
+    const PIZARRA = letras(0x1D538, { C: "ℂ", H: "ℍ", N: "ℕ", P: "ℙ", Q: "ℚ", R: "ℝ", Z: "ℤ" });
+    const FRAKTUR = letras(0x1D504, { C: "ℭ", H: "ℌ", I: "ℑ", R: "ℜ", Z: "ℨ" });
+    const ENTORNOS = { pmatrix: ["(", ")"], bmatrix: ["[", "]"], Bmatrix: ["{", "}"], vmatrix: ["|", "|"], Vmatrix: ["‖", "‖"], cases: ["{", ""] };
+    const fino = " ", medio = " ";
+
+    function fichas(s) {
+      const r = [];
+      for (let i = 0; i < s.length;) {
+        const c = s[i];
+        if (c === "\\") {
+          let j = i + 1;
+          if (/[A-Za-z]/.test(s[j] || "")) { while (j < s.length && /[A-Za-z]/.test(s[j])) j++; r.push({ t: "c", v: s.slice(i + 1, j) }); i = j; continue; }
+          const x = s[j] ?? "";
+          r.push(x === "\\" ? { t: "nl" } : { t: "c", v: x });
+          i = j + 1;
+          continue;
+        }
+        if ("{}^_&".includes(c)) { r.push({ t: c }); i++; continue; }
+        if (/\s/.test(c)) { r.push({ t: "sp" }); i++; continue; }
+        const ch = String.fromCodePoint(s.codePointAt(i));
+        r.push({ t: "x", v: ch });
+        i += ch.length;
+      }
+      return r;
+    }
+
+    return function (src, bloque) {
+      const f = fichas(src);
+      let i = 0;
+      const salta = () => { while (f[i] && f[i].t === "sp") i++; };
+      const llave = (t) => t.t === "}";
+      function lista(fin) {
+        let h = "", prev = false;
+        for (;;) {
+          salta();
+          const t = f[i];
+          if (!t || fin(t)) break;
+          const a = atomo(prev, false);
+          h += a.h;
+          prev = a.v;
+        }
+        return h;
+      }
+      function arg() {
+        salta();
+        const t = f[i];
+        if (!t) return "";
+        if (t.t === "{") { i++; const h = lista(llave); if (f[i]) i++; return h; }
+        return atomo(false, true).h;
+      }
+      const crudo = (t) => t.t === "x" ? t.v : t.t === "sp" || t.t === "nl" ? " " : t.t === "c" ? (",;: !".includes(t.v) ? " " : GRIEGAS[t.v] || SIMBOLOS[t.v] || "\\" + t.v) : t.t;
+      function argTexto(sinEscapar) {
+        salta();
+        const t = f[i];
+        if (!t) return "";
+        let s = "";
+        if (t.t !== "{") { i++; s = crudo(t); }
+        else {
+          i++;
+          for (let n = 1; f[i];) {
+            const u = f[i++];
+            if (u.t === "{") { n++; continue; }
+            if (u.t === "}") { if (--n === 0) break; continue; }
+            s += crudo(u);
+          }
+        }
+        return sinEscapar ? s : esc(s).replace(/&amp;amp;/g, "&amp;");
+      }
+      function opcional() {
+        salta();
+        if (!(f[i] && f[i].t === "x" && f[i].v === "[")) return null;
+        i++;
+        const h = lista((t) => t.t === "x" && t.v === "]");
+        if (f[i]) i++;
+        return h;
+      }
+      function scripts(base) {
+        let sup = null, sub = null;
+        for (;;) {
+          salta();
+          const t = f[i];
+          if (t && t.t === "^" && sup === null) { i++; sup = arg(); continue; }
+          if (t && t.t === "_" && sub === null) { i++; sub = arg(); continue; }
+          break;
+        }
+        if (sup === null && sub === null) return base;
+        if (sup !== null && sub !== null) return base + `<span class="ss"><sup>${sup}</sup><sub>${sub}</sub></span>`;
+        return base + (sup !== null ? `<sup>${sup}</sup>` : `<sub>${sub}</sub>`);
+      }
+      const binario = (s, prev) => ({ h: prev ? fino + s + fino : s, v: false });
+      const relacion = (s) => ({ h: medio + s + medio, v: false });
+      function caracter(c, prev) {
+        if (/[A-Za-z]/.test(c)) return { h: `<i>${c}</i>`, v: true };
+        if (c === "-" || c === "−") return binario("−", prev);
+        if (c === "+") return binario("+", prev);
+        if (c === "*") return binario("∗", prev);
+        if (c === "=" || c === "<" || c === ">") return relacion(esc(c));
+        if (c === "'") return { h: "′", v: true };
+        if (c === ",") return { h: ",", v: false };
+        return { h: esc(c), v: !"([{|".includes(c) };
+      }
+      function delimitador() {
+        salta();
+        const t = f[i];
+        if (!t) return "";
+        i++;
+        if (t.t === "x") return t.v === "." ? "" : esc(t.v);
+        if (t.t === "c") return SIMBOLOS[t.v] || RELACIONES[t.v] || "";
+        if (t.t === "nl") return "‖";
+        return "";
+      }
+      function entorno(nombre) {
+        if (nombre === "array") argTexto();
+        const filas = [];
+        let fila = [];
+        const finCelda = (t) => t.t === "&" || t.t === "nl" || (t.t === "c" && t.v === "end");
+        for (;;) {
+          fila.push(lista(finCelda));
+          const t = f[i];
+          if (!t) { filas.push(fila); break; }
+          i++;
+          if (t.t === "&") continue;
+          if (t.t === "nl") { filas.push(fila); fila = []; continue; }
+          argTexto();  // \end{…}
+          filas.push(fila);
+          break;
+        }
+        if (filas.length > 1 && filas[filas.length - 1].every((c) => c === "")) filas.pop();
+        const [a, b] = ENTORNOS[nombre] || ["", ""];
+        const alto = filas.length > 1 ? ` style="font-size:${(1 + 0.85 * (filas.length - 1)).toFixed(2)}em"` : "";
+        const tabla = `<span class="mat${nombre === "cases" || /align|split|eqnarray/.test(nombre) ? " izq" : ""}">` +
+          filas.map((r) => "<span>" + r.map((c) => `<span>${c}</span>`).join("") + "</span>").join("") + "</span>";
+        return (a ? `<span class="delim"${alto}>${esc(a)}</span>` : "") + tabla + (b ? `<span class="delim"${alto}>${esc(b)}</span>` : "");
+      }
+      function comando(n, prev) {
+        if (n === ",") return { h: fino, v: prev };
+        if (n === ":" || n === ";" || n === ">") return { h: medio, v: prev };
+        if (n === "!") return { h: "", v: prev };
+        if (n === " ") return { h: " ", v: prev };
+        if (n === "quad") return { h: " ", v: false };
+        if (n === "qquad") return { h: "  ", v: false };
+        if (n === "enspace" || n === "enskip") return { h: " ", v: false };
+        if (GRIEGAS[n]) return { h: `<i>${GRIEGAS[n]}</i>`, v: true };
+        if (SIMBOLOS[n]) return { h: SIMBOLOS[n], v: !["langle", "lfloor", "lceil", "{", "lbrace", "lbrack", "neg", "lnot", "forall", "exists"].includes(n) };
+        if (RELACIONES[n]) return relacion(RELACIONES[n]);
+        if (BINARIOS[n]) return binario(BINARIOS[n], prev);
+        if (GRANDES[n]) return { h: `<span class="op">${GRANDES[n]}</span>`, v: false };
+        if (FUNCIONES.has(n)) return { h: `<span class="up">${n}</span>`, v: true, tras: fino };
+        if (n === "left") {  // \left( … \right): los delimitadores crecen si dentro hay fracciones, índices dobles, matrices o integrales
+          const a = delimitador(), dentro = lista((t) => t.t === "c" && t.v === "right");
+          let b = "";
+          if (f[i]) { i++; b = delimitador(); }
+          const g = /class="(fr|ss|mat|op)/.test(dentro) ? " grande" : "";
+          return { h: `<span class="delim${g}">${a}</span>${dentro}<span class="delim${g}">${b}</span>`, v: true };
+        }
+        if (DELIMITADO.has(n)) { const d = delimitador(); return { h: d, v: n !== "right" ? !/l$/.test(n) : true }; }
+        if (NADA.has(n)) return { h: "", v: prev };
+        switch (n) {
+          case "frac": case "dfrac": case "tfrac": case "cfrac": {
+            const a = arg(), b = arg();
+            return { h: `<span class="fr"><span class="nu">${a}</span><span class="de">${b}</span></span>`, v: true };
+          }
+          case "binom": case "dbinom": case "tbinom": {
+            const a = arg(), b = arg();
+            return { h: `<span class="delim grande">(</span><span class="fr sin"><span class="nu">${a}</span><span class="de">${b}</span></span><span class="delim grande">)</span>`, v: true };
+          }
+          case "sqrt": {
+            const k = opcional(), a = arg();
+            return { h: `<span class="raiz">${k ? `<sup>${k}</sup>` : ""}√<span class="rad">${a}</span></span>`, v: true };
+          }
+          case "text": case "textrm": case "mathrm": case "mbox": case "textnormal": case "mathsf": case "textsf": case "mathtt": case "texttt": case "hbox":
+            return { h: `<span class="up">${argTexto()}</span>`, v: true };
+          case "operatorname": return { h: `<span class="up">${argTexto()}</span>`, v: true, tras: fino };
+          case "textbf": return { h: `<b class="up">${argTexto()}</b>`, v: true };
+          case "mathbf": case "boldsymbol": case "bm": return { h: `<b>${arg()}</b>`, v: true };
+          case "textit": case "emph": return { h: `<i>${argTexto()}</i>`, v: true };
+          case "mathit": return { h: `<i>${arg()}</i>`, v: true };
+          case "mathcal": case "mathscr": return { h: `<span class="up">${esc(CALIGRAFICA(argTexto(true)))}</span>`, v: true };
+          case "mathbb": return { h: `<span class="up">${esc(PIZARRA(argTexto(true)))}</span>`, v: true };
+          case "mathfrak": return { h: `<span class="up">${esc(FRAKTUR(argTexto(true)))}</span>`, v: true };
+          case "boxed": return { h: `<span class="caja">${arg()}</span>`, v: true };
+          case "fbox": return { h: `<span class="caja">${argTexto()}</span>`, v: true };
+          case "overline": case "widebar": return { h: `<span class="sobre">${arg()}</span>`, v: true };
+          case "underline": return { h: `<u>${arg()}</u>`, v: true };
+          case "overbrace": case "underbrace": return { h: arg(), v: true };
+          case "not": { const a = atomo(prev, true); return { h: a.h + "̸", v: a.v }; }
+          case "pmod": return { h: `${medio}(<span class="up">mod</span>${fino}${arg()})`, v: true };
+          case "bmod": return { h: medio + '<span class="up">mod</span>' + medio, v: false };
+          case "overset": case "stackrel": {
+            const a = arg(), b = arg();
+            return { h: `<span class="fr sin"><span class="nu" style="font-size:.7em">${a}</span><span class="de">${b}</span></span>`, v: true };
+          }
+          case "underset": {
+            const a = arg(), b = arg();
+            return { h: `<span class="fr sin"><span class="nu">${b}</span><span class="de" style="font-size:.7em">${a}</span></span>`, v: true };
+          }
+          case "color": argTexto(); return { h: "", v: prev };
+          case "textcolor": case "colorbox": argTexto(); return { h: arg(), v: true };
+          case "label": case "hspace": case "vspace": case "phantom": case "hphantom": case "vphantom": argTexto(); return { h: "", v: prev };
+          case "tag": return { h: ` (${argTexto()})`, v: false };
+          case "begin": { const e = argTexto(true); return { h: entorno(e), v: true }; }
+          case "end": argTexto(); return { h: "", v: prev };
+        }
+        if (n === "vec" || n === "overrightarrow") {
+          const a = arg();
+          return { h: `<span class="acento">${a}<span>→</span></span>`, v: true };
+        }
+        if (ACENTOS[n]) {
+          const a = arg(), m = a.match(/^(<i>)?([^<])(<\/i>)?$/);
+          return { h: m ? `${m[1] || ""}${m[2]}${ACENTOS[n]}${m[3] || ""}` : n === "bar" ? `<span class="sobre">${a}</span>` : a + ACENTOS[n], v: true };
+        }
+        return { h: `<span class="up">${esc("\\" + n)}</span>`, v: true };  // no lo conozco: se ve tal cual
+      }
+      function atomo(prev, sinScripts) {
+        const t = f[i++];
+        let r;
+        switch (t.t) {
+          case "{": r = { h: lista(llave), v: true }; if (f[i]) i++; break;
+          case "}": r = { h: "", v: prev }; break;
+          case "&": r = { h: " ", v: false }; break;
+          case "nl": r = { h: "<br>", v: false }; break;
+          case "^": case "_":
+            if (sinScripts) return { h: "", v: prev };
+            i--;
+            r = { h: "", v: true };
+            break;
+          case "sp": r = { h: "", v: prev }; break;
+          case "x": r = caracter(t.v, prev); break;
+          default: r = comando(t.v, prev);
+        }
+        if (!sinScripts) r.h = scripts(r.h);
+        if (r.tras) r.h += r.tras;
+        return r;
+      }
+      let h;
+      try { h = lista(() => false); } catch { h = esc(src); }
+      return `<span class="tex">${h}</span>`;
+    };
+  })();
+  // las fórmulas en línea se cambian por marcas antes de escapar (así ni ** ni * las tocan) y se ponen al final.
+  // $…$ sólo si no empieza ni acaba en espacio y no va seguido de una cifra («$5 y $10» no es una fórmula).
+  const RE_EN_LINEA = /(`[^`]+`)|\\\((.+?)\\\)|\$(?!\s)((?:\\.|[^$\\])+?)(?<![\s\\])\$(?!\d)/g;
+  // ---- TEX fin
+  function enLinea(s) {
+    const formulas = [];
+    s = s.replace(RE_EN_LINEA, (m, codigo, a, b) => codigo ? m : (formulas.push(tex(a ?? b, false)), "\u0002" + (formulas.length - 1) + "\u0002"));
+    s = esc(s);
+    s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*\w])\*([^*\n]+)\*(?!\w)/g, "$1<em>$2</em>");
+    return s.replace(/\u0002(\d+)\u0002/g, (m, k) => formulas[+k] ?? "");
+  }
+  function bloques(t) {
+    let out = "", lista = null, parrafo = [];
+    const cerrarP = () => { if (parrafo.length) { out += "<p>" + parrafo.map(enLinea).join("<br>") + "</p>"; parrafo = []; } };
+    const cerrarL = () => { if (lista) { out += "</" + lista + ">"; lista = null; } };
+    for (const l of t.split("\n")) {
+      let m;
+      if (/^\s*$/.test(l)) { cerrarP(); cerrarL(); continue; }
+      if (/^\s*(-{3,}|\*{3,})\s*$/.test(l)) { cerrarP(); cerrarL(); out += "<hr>"; continue; }
+      if ((m = l.match(/^(#{1,4})\s+(.*)$/))) { cerrarP(); cerrarL(); const n = Math.min(m[1].length + 2, 6); out += `<h${n}>${enLinea(m[2])}</h${n}>`; continue; }
+      if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { cerrarP(); if (lista !== "ul") { cerrarL(); out += "<ul>"; lista = "ul"; } out += "<li>" + enLinea(m[1]) + "</li>"; continue; }
+      if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { cerrarP(); if (lista !== "ol") { cerrarL(); out += "<ol>"; lista = "ol"; } out += "<li>" + enLinea(m[1]) + "</li>"; continue; }
+      cerrarL(); parrafo.push(l);
+    }
+    cerrarP(); cerrarL();
+    return out;
+  }
+  function formato(src) {
+    return src.split("```").map((p, i) => {
+      if (i % 2 === 0) {
+        // $$…$$ y \[…\] (pueden ocupar varias líneas): una marca en su propia línea, y la fórmula centrada en su lugar
+        const grandes = [];
+        p = p.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (m, a, b) => (grandes.push(tex(a ?? b, true)), "\n\u0001" + (grandes.length - 1) + "\u0001\n"));
+        return bloques(p).replace(/\u0001(\d+)\u0001/g, (m, k) => `<span class="texb">${grandes[+k] ?? ""}</span>`);
+      }
+      const nl = p.indexOf("\n");
+      const codigo = nl >= 0 && /^[\w+#.-]*$/.test(p.slice(0, nl).trim()) ? p.slice(nl + 1) : p;
+      return "<pre><code>" + esc(codigo.replace(/\n$/, "")) + "</code></pre>";
+    }).join("");
+  }
+  const visible = (t) => { const i = t.indexOf("<tool_call>"); return (i >= 0 ? t.slice(0, i) : t).trimEnd(); };
+
+  // ---------- desplazamiento: sólo se sigue el texto si estás abajo ----------
+  const cercaDelFinal = () => main.scrollHeight - main.scrollTop - main.clientHeight < 80;
+  main.addEventListener("scroll", () => { seguir = cercaDelFinal(); alFinal.hidden = seguir || !ocupado; });
+  function abajo(forzar) {
+    if (forzar) seguir = true;
+    if (seguir) main.scrollTop = main.scrollHeight;
+    alFinal.hidden = seguir || !ocupado;
+  }
+  alFinal.addEventListener("click", () => abajo(true));
+
+  // ---------- mensajes ----------
+  function portada() {
+    const ideas = agenteC.checked
+      ? [["¿Qué archivos hay en tu carpeta de trabajo?", "Tu carpeta"], ["Dime la fecha, la hora y cuánto espacio libre queda en C:.", "Fecha y disco"], ["Busca en la biblioteca qué documentos tengo y resúmelos.", "La biblioteca"]]
+      : [["¿Quién eres, cuántos parámetros tienes y cómo funcionas?", "¿Quién eres?"], ["¿Qué recuerdas de nuestras pláticas anteriores?", "¿Qué recuerdas?"],
+         ["Explícame la fotosíntesis en tres frases.", "La fotosíntesis"], ["Escribe un poema corto sobre el quetzal y el bosque de niebla.", "Un poema"]];
+    hilo.innerHTML = `<section class="portada">
+      <div class="sello" aria-hidden="true"><span class="gota tres"></span><span class="gota dos"></span><span class="gota"></span><svg class="marca"><use class="qn" href="#quetzal"/><use class="qg" href="#quetzalG"/></svg></div>
+      <p class="kicker">${actual.fantasma ? "Tlatolli, «la palabra» · aquí no se guarda" : "Niltze · quetzalli, «pluma preciosa»"}</p>
+      <h2 class="serif">${actual.fantasma ? "Chat" : agenteC.checked ? "Quetzal, modo agente" : "Hola, soy Quetzal"}</h2>
+      <p>${actual.fantasma ? "Este chat no se guarda ni pasa a mi memoria. Puedes volver a él para revisarlo mientras no empieces otro chat o cierres la interfaz."
+        : agenteC.checked ? "Puedo buscar en tus documentos, leer archivos y ejecutar comandos en este equipo. Cada comando y cada archivo que escriba esperan a que tú los apruebes."
+        : "Estoy aquí, en tu equipo. Nada de lo que me escribas sale de esta máquina. Recuerdo nuestras pláticas anteriores."}</p>
+      <div class="ideas">${ideas.map(([q, l]) => `<button data-idea="${esc(q)}">${esc(l)}</button>`).join("")}</div></section>`;
+    hilo.querySelectorAll("[data-idea]").forEach((b) => b.addEventListener("click", () => enviar(b.dataset.idea)));
+  }
+  function chipArchivo(a, pid) {
+    const el = document.createElement(pid ? "a" : "span");
+    el.className = "chip";
+    if (pid) { el.href = `/archivo?p=${encodeURIComponent(pid)}&a=${encodeURIComponent(a.archivo)}`; el.target = "_blank"; el.rel = "noopener"; }
+    el.textContent = `📄 ${a.nombre} · ${a.lineas != null ? a.lineas + " líneas" : tam(a.bytes)}`;
+    return el;
+  }
+  function mio(t, imgs, archivos, pid) {
+    const d = document.createElement("div");
+    d.className = "msg yo";
+    const c = document.createElement("div");
+    c.className = "cuerpo";
+    if (imgs && imgs.length) {
+      const g = document.createElement("div");
+      g.className = "imgs";
+      for (const s of imgs) { const im = document.createElement("img"); im.src = s.url; im.alt = s.nombre; im.title = s.nombre; g.appendChild(im); }
+      c.appendChild(g);
+    }
+    if (archivos && archivos.length) {
+      const g = document.createElement("div");
+      g.className = "chips";
+      for (const a of archivos) g.appendChild(chipArchivo(a, pid));
+      c.appendChild(g);
+    }
+    if (t) c.appendChild(document.createTextNode(t));
+    d.appendChild(c);
+    hilo.appendChild(d);
+    return d;
+  }
+  function fuentes(d, f) {
+    if (!f || !f.length) return;
+    const n = document.createElement("div");
+    n.className = "fuentes";
+    n.textContent = "Quetzal consultó: " + f.join(" · ");
+    d.appendChild(n);
+  }
+  // un turno de Quetzal: trozos de texto y tarjetas de herramientas, en orden
+  function suyo() {
+    const d = document.createElement("div");
+    d.className = "msg q";
+    d.innerHTML = '<svg class="avatar" aria-hidden="true"><use class="qn" href="#quetzal"/><use class="qg" href="#quetzalP"/></svg><div class="cuerpo"><div class="nombre">Quetzal</div><div class="partes"></div><div class="nota" hidden></div></div>';
+    hilo.appendChild(d);
+    const partes = d.querySelector(".partes"), nota = d.querySelector(".nota");
+    const turno = { partes, nota, seg: null, acc: "" };
+    turno.nuevo = () => { turno.seg = document.createElement("div"); turno.seg.className = "texto"; partes.appendChild(turno.seg); turno.acc = ""; return turno.seg; };
+    turno.escribir = (t) => { if (!turno.seg) turno.nuevo(); turno.acc += t; turno.seg.innerHTML = formato(turno.acc); };
+    turno.cerrar = () => { turno.seg = null; };
+    turno.avisar = (t, clase) => { const p = document.createElement("p"); p.className = "nota " + (clase || ""); p.textContent = t; partes.appendChild(p); turno.cerrar(); };
+    return turno;
+  }
+  const NOMBRES = { ejecutar_comando: "Comando de PowerShell", escribir_archivo: "Escribir archivo", leer_archivo: "Leer archivo", listar_carpeta: "Listar carpeta", buscar_documentos: "Buscar en los documentos", subtarea: "Subtarea en contexto aparte" };
+  const ESTADOS = { hecho: "hecho", error: "con error", rechazado: "rechazado", espera: "espera tu aprobación", corriendo: "ejecutando…" };
+  function tarjeta(turno, ev) {
+    turno.cerrar();
+    const d = document.createElement("div");
+    d.className = "herr";
+    d.innerHTML = '<div class="herr-cab"><span class="herr-n"></span><span class="herr-estado"></span></div><div class="herr-exp"></div><div class="herr-args"></div>' +
+      '<div class="herr-bot" hidden><button type="button" class="si">Permitir</button>' +
+      (ev.platica ? '<button type="button" class="si platica" title="Lo mismo (esta red, estas rutas) no volverá a preguntarse en esta plática durante 30 minutos">Sí, en esta plática (30 min)</button>' : '') +
+      '<button type="button" class="no">Rechazar</button><span>Revisa lo que hará antes de permitirlo.</span></div>' +
+      '<details class="herr-res" hidden><summary>Resultado</summary><pre></pre></details>';
+    if (ev.sub) d.classList.add("sub");  // docs/88: una llamada de dentro de una subtarea
+    d.querySelector(".herr-n").textContent = (ev.sub ? "↳ ⚙ " : "⚙ ") + (NOMBRES[ev.herramienta] || ev.herramienta);
+    d.querySelector(".herr-exp").textContent = ev.explica || "";
+    const args = d.querySelector(".herr-args");
+    for (const [k, v] of Object.entries(ev.args || {})) {
+      if (k === "comando" || k === "contenido" || String(v).includes("\n")) { const p = document.createElement("pre"); p.textContent = v; args.appendChild(p); }
+      else { const a = document.createElement("div"); a.className = "arg"; a.innerHTML = `<strong>${esc(k)}:</strong> <code></code>`; a.querySelector("code").textContent = v; args.appendChild(a); }
+    }
+    turno.partes.appendChild(d);
+    const t = {
+      el: d,
+      estado(e) { d.className = "herr " + e; d.querySelector(".herr-estado").textContent = ESTADOS[e] || e; },
+      resultado(e, txt) {
+        t.estado(e);
+        d.querySelector(".herr-bot").hidden = true;
+        const r = d.querySelector(".herr-res");
+        r.hidden = false; r.querySelector("pre").textContent = txt;
+        if (e !== "hecho") r.open = true;
+      },
+    };
+    if (ev.permiso) {
+      t.estado("espera");
+      const bot = d.querySelector(".herr-bot");
+      bot.hidden = false;
+      const decidir = async (si, platica) => {
+        bot.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try {
+          const cuerpo = platica ? { n: ev.n, si, alcance: "platica" } : { n: ev.n, si };
+          await fetch("/api/permiso", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cuerpo) });
+          t.estado(si ? "corriendo" : "rechazado");
+          marcar("ocupado", PLUMAS + (si ? "Quetzal está ejecutando…" : "Quetzal está leyendo tu respuesta…"));
+        } catch { bot.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+      };
+      bot.querySelector(".si:not(.platica)").addEventListener("click", () => decidir(true));
+      bot.querySelector(".platica")?.addEventListener("click", () => decidir(true, true));
+      bot.querySelector(".no").addEventListener("click", () => decidir(false));
+    } else t.estado("corriendo");
+    return t;
+  }
+  function aviso(t) {
+    const d = document.createElement("div");
+    d.className = "aviso";
+    d.textContent = t;
+    hilo.appendChild(d);
+  }
+  function ponerModo() {
+    document.body.classList.toggle("fantasma", actual.fantasma);
+    document.body.classList.toggle("agente", agenteC.checked);
+    texto.placeholder = actual.fantasma ? "Escríbele a Quetzal (este chat no se guarda)…" : agenteC.checked ? "Pídele a Quetzal una tarea…" : "Escríbele a Quetzal…";
+  }
+
+  function ocupar(si, html) {
+    ocupado = si;
+    detenerB.hidden = !si;
+    enviarB.textContent = si ? "A la cola" : "Enviar";  // mientras responde, lo que escribas espera en la cola
+    enviarB.title = si ? "Quetzal está respondiendo: el mensaje espera encima de la caja y se manda solo al terminar" : "";
+    $("nueva").disabled = si; $("nuevoFantasma").disabled = si; agenteC.disabled = si;
+    if (si) marcar("ocupado", html);
+    alFinal.hidden = seguir || !si;
+  }
+
+  // ---------- enviar: la respuesta llega como líneas JSON (texto, llamada, resultado, fuentes, nota, fin) ----------
+  // ---------- la cola de espera ----------
+  let cola = [], saltar = false;  // saltar: «enviar ahora» detuvo la respuesta para mandar el primero de la cola
+  function dibujarCola() {
+    const c = $("cola");
+    c.innerHTML = "";
+    c.hidden = !cola.length;
+    if (!cola.length) return;
+    c.insertAdjacentHTML("beforeend", `<div class="cola-cab">En espera · se ${cola.length > 1 ? "mandan" : "manda"} solo${cola.length > 1 ? "s, en orden," : ""} cuando Quetzal termine</div>`);
+    const icono = (id, titulo, clase, fn) => { const b = document.createElement("button"); b.type = "button"; b.title = b.ariaLabel = titulo; if (clase) b.className = clase; b.innerHTML = `<svg class="icono"><use href="#${id}"/></svg>`; b.addEventListener("click", fn); return b; };
+    cola.forEach((x, i) => {
+      const d = document.createElement("div");
+      d.className = "cola-item";
+      d.innerHTML = '<span class="t"></span><span class="n"></span>';
+      d.querySelector(".t").textContent = x.t || "(sólo adjuntos)";
+      d.querySelector(".n").textContent = x.adj.length ? `+${x.adj.length} adjunto${x.adj.length > 1 ? "s" : ""}` : "";
+      d.title = x.t;
+      d.append(
+        icono("enviarI", ocupado ? "Enviar ahora (detiene la respuesta en curso; lo escrito hasta ahí se queda)" : "Enviar ahora", "", () => {
+          cola.splice(i, 1); cola.unshift(x); dibujarCola();
+          if (ocupado) { saltar = true; if (ctrl) ctrl.abort(); } else { cola.shift(); dibujarCola(); enviar(x.t, x.adj); }
+        }),
+        icono("editarI", "Editar (vuelve a la caja de texto)", "", () => {
+          cola.splice(i, 1); dibujarCola();
+          texto.value = texto.value.trim() ? texto.value + "\n" + x.t : x.t;
+          adjuntos.push(...x.adj); dibujarAdjuntos(); crecer(); texto.focus();
+        }),
+        icono("borrarI", "Borrar de la cola", "quita", () => { cola.splice(i, 1); dibujarCola(); }));
+      c.appendChild(d);
+    });
+  }
+  function aLaCola(t) {
+    t = (t || "").trim();
+    if (!t && !adjuntos.length) return;
+    cola.push({ t, adj: adjuntos }); adjuntos = []; dibujarAdjuntos(); dibujarCola();
+  }
+
+  async function enviar(t, adj) {
+    t = (t || "").trim();
+    const lista = adj || adjuntos;
+    if ((!t && !lista.length) || ocupado) return;
+    if (hilo.querySelector(".portada")) hilo.innerHTML = "";
+    const imgs = lista.filter((a) => !a.archivo), archs = lista.filter((a) => a.archivo);
+    if (!adj) { adjuntos = []; dibujarAdjuntos(); }
+    let cortado = false;
+    const yo = mio(t, imgs, archs, null);
+    const turno = suyo();
+    turno.avisar("…");
+    abajo(true);
+    ocupar(true, PLUMAS + (archs.length ? (archs.some((a) => DOCS.test(a.nombre)) ? "Quetzal está leyendo tu mensaje y tus documentos…" : "Quetzal está leyendo tu mensaje y tus archivos…") + (imgs.length ? " (y mirando la imagen: ≈ 1 min por imagen)" : "") : "Quetzal está leyendo tu mensaje…"));
+    ctrl = new AbortController();
+    const t0 = performance.now();
+    const tarjetas = {};
+    let fin = false, ntok = 0, t1 = 0;
+    $("contN").textContent = "0"; $("contR").textContent = ""; $("contador").hidden = true;
+    try {
+      const resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: actual.fantasma ? (actual.id === "fantasma" ? "fantasma" : "") : (actual.id || ""),
+          texto: t, fantasma: actual.fantasma, agente: agenteC.checked, temperatura: Number($("temp").value) || 0,
+          imagenes: imgs.map((a) => ({ nombre: a.nombre, tipo: a.tipo, datos: a.datos, ancho: a.ancho, alto: a.alto, rgb: a.rgb, rgb_ancho: a.rgb_ancho, rgb_alto: a.rgb_alto })),
+          archivos: archs.map((a) => ({ nombre: a.nombre, datos: a.datos })),
+        }),
+        signal: ctrl.signal,
+      });
+      if (!resp.ok) throw new Error((await resp.text()).trim() || "error " + resp.status);
+      actual.id = resp.headers.get("X-Quetzal-Platica") || actual.id;
+      listar();
+      turno.partes.innerHTML = "";
+      const lector = resp.body.getReader(), dec = new TextDecoder();
+      let resto = "";
+      const atender = (ev) => {
+        if (ev.e === "tok") {  // docs/97: el contador junto a las vírgulas
+          if (!ntok) t1 = performance.now();
+          ntok = ev.n; $("contN").textContent = ntok.toLocaleString("es"); $("contador").hidden = false;
+          const s = (performance.now() - t1) / 1000;
+          if (ntok > 3 && s > 0) $("contR").textContent = `· ${num(s / (ntok - 1), 2)} s/token`;
+          return;
+        }
+        if (ev.e === "texto") {
+          if (!turno.seg) marcar("ocupado", PLUMAS + "Quetzal está escribiendo…");
+          turno.escribir(ev.t); turno.seg.classList.add("cursor");
+        } else if (ev.e === "llamada") {
+          if (turno.seg) turno.seg.classList.remove("cursor");
+          tarjetas[ev.n] = tarjeta(turno, ev);
+          marcar("ocupado", ev.permiso ? '<span class="punto ocupado"></span> Quetzal espera que apruebes o rechaces la llamada' : PLUMAS + "Quetzal está usando una herramienta…");
+          if (ev.permiso) { seguir = true; }
+        } else if (ev.e === "resultado") {
+          if (tarjetas[ev.n]) tarjetas[ev.n].resultado(ev.estado, ev.t);
+          marcar("ocupado", PLUMAS + "Quetzal está leyendo el resultado…");
+        } else if (ev.e === "fuentes") fuentes(yo, ev.f);
+        else if (ev.e === "nota") turno.avisar(ev.t, /no responde|respondió|no cabe/.test(ev.t) ? "error" : "");
+        else if (ev.e === "fin") fin = true;
+        abajo();
+      };
+      for (;;) {
+        const { done, value } = await lector.read();
+        if (done) break;
+        resto += dec.decode(value, { stream: true });
+        let i;
+        while ((i = resto.indexOf("\n")) >= 0) {
+          const l = resto.slice(0, i); resto = resto.slice(i + 1);
+          if (l.trim()) { try { atender(JSON.parse(l)); } catch {} }
+        }
+      }
+      if (!turno.partes.children.length) turno.avisar("(sin respuesta)");
+      turno.nota.textContent = `${num((performance.now() - t0) / 1000, 1)} s` + (ntok ? ` · ${ntok.toLocaleString("es")} tokens` : "") + (fin ? "" : " · la respuesta se cortó");
+      turno.nota.hidden = false;
+    } catch (e) {
+      if (e.name === "AbortError") { cortado = true; turno.nota.textContent = saltar ? "detenido para enviar el siguiente" : "detenido"; turno.nota.hidden = false; }
+      else turno.avisar("No pude responder: " + e.message, "error");
+    } finally {
+      turno.partes.querySelectorAll(".cursor").forEach((x) => x.classList.remove("cursor"));
+      for (const k in tarjetas) if (/espera|corriendo/.test(tarjetas[k].el.className + tarjetas[k].el.querySelector(".herr-estado").textContent)) tarjetas[k].el.querySelector(".herr-bot").hidden = true;
+      ocupar(false);
+      $("contador").hidden = true;
+      ctrl = null;
+      abajo();
+      estado();
+      listar();
+      texto.focus();
+      // la cola: al terminar se manda el siguiente; con «Detener» se queda esperando (salvo «enviar ahora»)
+      const sigue = (!cortado || saltar) && cola.length;
+      saltar = false;
+      if (sigue) { const x = cola.shift(); dibujarCola(); setTimeout(() => enviar(x.t, x.adj), 400); }
+      else dibujarCola();
+    }
+  }
+
+  // ---------- pláticas ----------
+  async function listar() {
+    try {
+      const d = await (await fetch("/api/platicas", { cache: "no-store" })).json();
+      const l = $("lista");
+      l.innerHTML = "";
+      const item = (p, clase) => {
+        const d = document.createElement("div");
+        d.className = "item " + clase + (p.id === actual.id ? " activa" : "");
+        d.innerHTML = '<button type="button" class="abrir"><span class="t"></span><span class="f"></span></button>' +
+          '<button type="button" class="borrar"><svg class="icono"><use href="#borrarI"/></svg></button>';
+        d.querySelector(".t").textContent = (p.agente ? "⚙ " : "") + (p.fantasma ? "Chat" : p.titulo || "(sin título)");
+        d.querySelector(".f").textContent = (p.fantasma ? "sin guardar · " : "") + (p.actualizada || p.creada || "") + " · " + p.n + " mensajes";
+        const bb = d.querySelector(".borrar");
+        bb.title = bb.ariaLabel = p.fantasma ? "Descartar el chat" : "Borrar esta plática";
+        d.querySelector(".abrir").addEventListener("click", () => abrir(p.id));
+        bb.addEventListener("click", () => pedirBorrar(p, d));
+        l.appendChild(d);
+      };
+      if (d.fantasma) item(d.fantasma, "fantasmal");
+      for (const p of d.platicas) item(p, "");
+      if (!d.fantasma && !d.platicas.length) l.innerHTML = '<div class="vacia">Todavía no hay pláticas guardadas.</div>';
+    } catch {}
+  }
+  // docs/69: borrar una plática (se mueve a la papelera de quetzal_datos; la fantasma sólo se descarta)
+  function pedirBorrar(p, d) {
+    if (ocupado) return;
+    d.querySelector(".confirma")?.remove();
+    const c = document.createElement("div");
+    c.className = "confirma";
+    c.innerHTML = '<span></span><button type="button" class="si">Borrar</button><button type="button" class="no">Cancelar</button>';
+    c.querySelector("span").textContent = p.fantasma ? "¿Descartar el chat?" : "¿Borrar esta plática? Se mueve a la papelera.";
+    d.appendChild(c);
+    c.querySelector(".no").addEventListener("click", () => c.remove());
+    c.querySelector(".si").addEventListener("click", async () => {
+      if (ocupado) return;
+      c.querySelectorAll("button").forEach((b) => (b.disabled = true));
+      try {
+        const r = await fetch("/api/borrar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: p.id }) });
+        if (!r.ok) throw new Error((await r.text()).trim() || "error " + r.status);
+        if (p.id === actual.id) { actual = { id: null, fantasma: false }; ponerModo(); portada(); }
+        listar(); estado();
+      } catch (e) {
+        c.querySelector("span").textContent = "No se pudo: " + e.message;
+        c.querySelectorAll("button").forEach((b) => (b.disabled = false));
+      }
+    });
+    c.querySelector(".si").focus();
+  }
+  // al dejar una plática normal, Quetzal la resume para su memoria (sólo si hay turnos nuevos)
+  async function recordarActual() {
+    if (!actual.id || actual.fantasma) return;
+    ocupar(true, PLUMAS + "Quetzal está guardando la plática en su memoria…");
+    detenerB.hidden = true;
+    try {
+      const r = await (await fetch("/api/nueva", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: actual.id }) })).json();
+      return r.recordado || "";
+    } catch { return ""; } finally { ocupar(false); estado(); }
+  }
+  async function empezar(fantasma) {
+    if (ocupado) return;
+    const recordado = await recordarActual();
+    actual = { id: null, fantasma };
+    ponerModo(); portada();
+    if (recordado) aviso("Quetzal recordará de la plática anterior: " + recordado);
+    listar(); cerrarLado(); texto.focus();
+  }
+  async function abrir(id) {
+    if (ocupado || id === actual.id) { cerrarLado(); return; }
+    const recordado = await recordarActual();
+    try {
+      const p = await (await fetch("/api/platica?id=" + encodeURIComponent(id), { cache: "no-store" })).json();
+      actual = { id: p.id, fantasma: !!p.fantasma };
+      agenteC.checked = !!p.agente;
+      ponerModo();
+      hilo.innerHTML = "";
+      if (recordado) aviso("Quetzal recordará de la plática anterior: " + recordado);
+      aviso((p.fantasma ? "Chat" : "Plática") + " del " + (p.creada || "") + (p.fantasma ? " · no se guarda" : "") + (p.agente ? " · modo agente" : ""));
+      let turno = null;
+      for (const m of p.mensajes) {
+        if (m.rol === "user") {
+          turno = null;
+          const d = mio(m.texto, (m.imagenes || []).map((i) => ({ nombre: i.nombre, url: `/imagen?p=${encodeURIComponent(p.id)}&a=${encodeURIComponent(i.archivo)}` })), m.archivos || [], p.id);
+          fuentes(d, m.fuentes);
+          continue;
+        }
+        if (!turno) turno = suyo();
+        if (m.rol === "assistant") {
+          const v = visible(m.texto);
+          if (v) { turno.nuevo(); turno.escribir(v); turno.cerrar(); }
+          if (m.fecha) { turno.nota.textContent = m.fecha; turno.nota.hidden = false; }
+        } else if (m.rol === "tool") {
+          const k = tarjeta(turno, { herramienta: m.herramienta, args: m.args, permiso: false, explica: "" });
+          k.resultado(m.estado || "hecho", m.texto);
+          k.el.querySelector(".herr-res").open = false;
+        }
+      }
+      abajo(true);
+    } catch { aviso("No pude abrir esa plática."); }
+    listar(); cerrarLado(); texto.focus();
+  }
+
+  // ---------- modo agente: su sistema se prepara en el motor mientras escribes ----------
+  agenteC.addEventListener("change", async () => {
+    ponerModo();
+    if (hilo.querySelector(".portada")) portada();
+    if (!agenteC.checked) return;
+    ocupar(true, PLUMAS + "preparando el modo agente (la primera vez tarda unos minutos)…");
+    detenerB.hidden = true;
+    try { await fetch("/api/preparar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ agente: true }) }); } catch {}
+    ocupar(false); estado(); texto.focus();
+  });
+
+  // ---------- adjuntos: imágenes y archivos de texto ----------
+  function dibujarAdjuntos() {
+    const c = $("adjuntos");
+    c.innerHTML = "";
+    adjuntos.forEach((a, i) => {
+      const d = document.createElement("div");
+      d.className = "adjunto";
+      if (a.archivo) {
+        d.innerHTML = '<span class="chip"><span></span><button type="button" aria-label="Quitar">×</button></span>';
+        d.querySelector("span span").textContent = `📄 ${a.nombre} · ${tam(a.bytes)}`;
+      } else {
+        d.innerHTML = '<img alt=""><button type="button" aria-label="Quitar">×</button>';
+        d.querySelector("img").src = a.url; d.querySelector("img").title = `${a.nombre} · ${a.ancho}×${a.alto} px`;
+      }
+      d.querySelector("button").addEventListener("click", () => { adjuntos.splice(i, 1); dibujarAdjuntos(); });
+      c.appendChild(d);
+    });
+  }
+  // el mismo tamaño que medida_para (nucleo/visual.hpp)
+  function medidaPara(W, H, minPx = 65536, maxPx = 262144) {
+    const F = 32;
+    let w = Math.max(F, Math.round(W / F) * F), h = Math.max(F, Math.round(H / F) * F);
+    if (w * h > maxPx) { const b = Math.sqrt((W * H) / maxPx); w = Math.max(F, Math.floor(W / b / F) * F); h = Math.max(F, Math.floor(H / b / F) * F); }
+    else if (w * h < minPx) { const b = Math.sqrt(minPx / (W * H)); w = Math.ceil((W * b) / F) * F; h = Math.ceil((H * b) / F) * F; }
+    return [w, h];
+  }
+  function aRGB(im, w, h) {
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);  // lo transparente, sobre blanco
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(im, 0, 0, w, h);
+    const d = g.getImageData(0, 0, w, h).data, rgb = new Uint8Array(w * h * 3);
+    for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
+    let s = "";
+    for (let i = 0; i < rgb.length; i += 0x8000) s += String.fromCharCode.apply(null, rgb.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
+  const DOCS = /\.(pdf|docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp|epub)$/i;
+  const leer64 = (f) => new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = mal; r.readAsDataURL(f); });
+  async function agregar(files) {
+    for (const f of files) {
+      if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
+        if (f.size > 10 * 1024 * 1024) { aviso(`«${f.name}» pesa más de 10 MB.`); continue; }
+        if (adjuntos.filter((a) => !a.archivo).length >= 8) { aviso("Como mucho 8 imágenes por mensaje."); continue; }
+        const url = await leer64(f);
+        const im = new Image();
+        im.onload = () => {
+          // docs/69: lo que verá Quetzal: RGB al tamaño de su torre visual (lados múltiplos de 32, de 65 536 a 262 144 px)
+          const [rw, rh] = medidaPara(im.naturalWidth, im.naturalHeight);
+          adjuntos.push({ nombre: f.name || "imagen", tipo: f.type, datos: url.split(",")[1], ancho: im.naturalWidth, alto: im.naturalHeight, url, rgb: aRGB(im, rw, rh), rgb_ancho: rw, rgb_alto: rh });
+          dibujarAdjuntos();
+        };
+        im.src = url;
+        continue;
+      }
+      // docs/69: documentos (se convierten a texto en este equipo, con código propio)
+      const esDoc = DOCS.test(f.name);
+      if (/\.(doc|xls|ppt|zip|7z|rar|exe|dll|bin|gguf|safetensors)$/i.test(f.name) || /^(audio|video)\//.test(f.type)) {
+        aviso(`«${f.name}»: Quetzal lee imágenes, archivos de texto y documentos PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), OpenDocument y EPUB; los formatos viejos .doc, .xls y .ppt no.`); continue;
+      }
+      if (f.size > (esDoc ? 30 : 4) * 1024 * 1024) { aviso(`«${f.name}» pesa más de ${esDoc ? 30 : 4} MB.`); continue; }
+      if (adjuntos.filter((a) => a.archivo).length >= 10) { aviso("Como mucho 10 archivos por mensaje."); continue; }
+      const url = await leer64(f);
+      adjuntos.push({ archivo: true, nombre: f.name || "archivo.txt", datos: url.split(",")[1] || "", bytes: f.size });
+      dibujarAdjuntos();
+    }
+  }
+  $("clip").addEventListener("click", () => $("archivo").click());
+  $("archivo").addEventListener("change", (e) => { agregar([...e.target.files]); e.target.value = ""; });
+  texto.addEventListener("paste", (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); agregar(fs); } });
+  // se puede soltar en toda la ventana (no sólo en la caja)
+  let arrastres = 0;
+  window.addEventListener("dragenter", (e) => { if ([...(e.dataTransfer?.types || [])].includes("Files")) { arrastres++; form.classList.add("arrastre"); } });
+  window.addEventListener("dragleave", () => { if (--arrastres <= 0) { arrastres = 0; form.classList.remove("arrastre"); } });
+  window.addEventListener("dragover", (e) => e.preventDefault());
+  window.addEventListener("drop", (e) => {
+    e.preventDefault(); arrastres = 0; form.classList.remove("arrastre");
+    if ($("bibliotecaD").open) return;
+    if (e.dataTransfer?.files?.length) agregar([...e.dataTransfer.files]);
+  });
+
+  // ---------- cambios del agente (docs/80): deshacer transacciones y huellas ----------
+  async function verCambios() {
+    const t = $("cambiosT"), h = $("cambiosH");
+    t.innerHTML = h.innerHTML = "";
+    const boton = (texto, accion) => { const b = document.createElement("button"); b.textContent = texto; b.addEventListener("click", accion); return b; };
+    try {
+      const tr = await (await fetch("/api/transacciones", { cache: "no-store" })).json();
+      if (!tr.activa) t.innerHTML = "<li>Las ediciones con deshacer están apagadas (--transacciones si).</li>";
+      const hechos = (tr.hechos || []).filter((x) => x.estado === 1 && x.clase !== 3);
+      if (tr.activa && !hechos.length) t.innerHTML = "<li>Nada todavía.</li>";
+      for (const x of hechos.reverse()) {
+        const li = document.createElement("li");
+        li.textContent = `#${x.n} · ${["", "editado", "escrito", "deshecho"][x.clase] || ""} · ${x.ruta}${x.deshecha ? " · ya deshecho" : ""} `;
+        if (!x.deshecha) li.appendChild(boton("Deshacer", async () => {
+          const r = await (await fetch("/api/deshacer", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: x.n }) })).json();
+          $("cambiosR").textContent = r.ok ? `Deshecho #${x.n}.` : `No se deshizo: ${r.error}`;
+          verCambios();
+        }));
+        t.appendChild(li);
+      }
+    } catch { t.innerHTML = "<li>No se pudo leer.</li>"; }
+    try {
+      const hu = await (await fetch("/api/huellas", { cache: "no-store" })).json();
+      if (!hu.huellas.length) h.innerHTML = "<li>Nada todavía.</li>";
+      for (const x of hu.huellas.slice().reverse()) {
+        const li = document.createElement("li");
+        li.textContent = `${x.id} · ${x.estado} · ${x.cambios.trim().replace(/\n\s*/g, " · ")} `;
+        if (x.estado === "aplicada") li.appendChild(boton("Deshacer", async () => {
+          const r = await (await fetch("/api/deshacer_huella", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: x.id }) })).json();
+          $("cambiosR").textContent = r.ok ? `Deshecho ${x.id}.` : `No se deshizo: ${r.error}`;
+          verCambios();
+        }));
+        h.appendChild(li);
+      }
+    } catch { h.innerHTML = "<li>No se pudo leer.</li>"; }
+    const p = $("cambiosP");  // docs/83
+    p.innerHTML = "";
+    try {
+      const pu = await (await fetch("/api/puntos", { cache: "no-store" })).json();
+      if (!pu.activa) p.innerHTML = "<li>Apagados (--libertad si).</li>";
+      else if (!pu.puntos.length) p.innerHTML = "<li>Nada todavía.</li>";
+      for (const x of pu.puntos || []) {
+        const li = document.createElement("li");
+        li.textContent = `#${x.n} · ${x.fecha} · ${x.motivo} · ${x.archivos} archivos${x.despues ? " · después: " + x.despues.trim().replace(/\n/g, " · ") : ""} `;
+        li.appendChild(boton("Volver aquí", async () => {
+          const r = await (await fetch("/api/volver", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ n: x.n }) })).json();
+          $("cambiosR").textContent = r.ok ? r.informe : `No se volvió del todo: ${r.error || ""} ${r.informe || ""}`;
+          verCambios();
+        }));
+        p.appendChild(li);
+      }
+    } catch { p.innerHTML = "<li>No se pudo leer.</li>"; }
+    // docs/86: la etiqueta de la carpeta de trabajo (sólo si la interfaz la tiene: build 84 con --libertad si)
+    const z = $("carpetaZ"), e = $("carpetaE");
+    try {
+      const r = await fetch("/api/carpeta", { cache: "no-store" });
+      if (!r.ok) throw 0;
+      const c = await r.json();
+      e.innerHTML = "";
+      const nombres = ["Nada tuyo", "Sólo lo del agente", "Datos tuyos", "Algo de una zona protegida"];
+      e.textContent = (nombres[c.etiqueta] || c.nombre) + (c.fuentes && c.fuentes.length ? " · de: " + c.fuentes.join(", ") : "") +
+                      (c.etiqueta >= 3 ? " · internet cerrado para los comandos" : c.etiqueta >= 2 ? " · internet con permiso cada vez" : "") + " ";
+      if (c.etiqueta >= 2) {
+        const b = boton("Desclasificar", async () => {
+          const d = await (await fetch("/api/carpeta/desclasificar", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+          $("cambiosR").textContent = d.ok ? "Carpeta desclasificada." : `No se desclasificó: ${d.error}`;
+          verCambios();
+        });
+        b.title = "Dices que en la carpeta de trabajo no queda nada privado. Las órdenes con internet vuelven a poder aprobarse para toda la plática. Úsalo sólo si es así.";
+        e.appendChild(b);
+      }
+      z.hidden = false;
+    } catch { z.hidden = true; }
+  }
+  $("cambiosB").addEventListener("click", async () => { $("cambiosR").textContent = ""; await verCambios(); $("cambiosD").showModal(); });
+
+  // ---------- temperatura (docs/97): se recuerda en este navegador ----------
+  const tempI = $("temp");
+  const pintarTemp = () => { $("tempV").textContent = num(Number(tempI.value), 2); $("tempL").classList.toggle("encendido", Number(tempI.value) > 0); };
+  try { const g = localStorage.getItem("quetzal.temperatura"); if (g !== null && !isNaN(Number(g))) tempI.value = g; } catch {}
+  pintarTemp();
+  tempI.addEventListener("input", () => { pintarTemp(); try { localStorage.setItem("quetzal.temperatura", tempI.value); } catch {} });
+
+  // ---------- aceleración GPU (docs/97): sólo se enseña si el motor dice que la sabe usar ----------
+  const gpuC = $("gpu");
+  let gpuVisto = false, gpuT = null;  // ya se enseñó una vez: mientras el motor arranca (sin /api/estado) no desaparece
+  async function verGpu() {
+    try {
+      const g = await (await fetch("/api/gpu", { cache: "no-store" })).json();
+      const m = g.motor;
+      if (g.gestiona && m) gpuVisto = true;
+      $("gpuL").hidden = !(g.gestiona && (m || gpuVisto));
+      if (!m) { if (gpuVisto) { gpuC.disabled = true; $("gpuV").textContent = "· arrancando el motor…"; if (!gpuT) gpuT = setTimeout(() => { gpuT = null; verGpu(); }, 5000); } return; }
+      gpuC.checked = !!g.pedida;
+      ponerGpu(gpuC.checked);
+      gpuC.disabled = ocupado || !m.disponible;
+      $("gpuL").classList.toggle("encendido", !!m.activa);
+      $("gpuV").textContent = !m.disponible ? "· no disponible" : m.activa ? "· activa" : g.pedida ? "· " + (m.motivo || "apagada") : "";
+      $("gpuL").title = (m.nombre ? m.nombre + ". " : "") + (m.detalle || "") + " La tarjeta gráfica hace una parte del cálculo junto con el procesador; cada resultado se comprueba y, si algo no cuadra, se apaga sola.";
+    } catch { $("gpuL").hidden = true; }
+  }
+  // docs/102: con la GPU pedida, la página entera pasa al modo oscuro de letras blancas (clase «gpu» en el body)
+  function ponerGpu(si) { document.body.classList.toggle("gpu", !!si); }
+  gpuC.addEventListener("change", async () => {
+    gpuC.disabled = true; $("gpuV").textContent = "· reiniciando el motor…";
+    ponerGpu(gpuC.checked);
+    try {
+      const r = await fetch("/api/gpu", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ activa: gpuC.checked }) });
+      if (!r.ok) throw new Error((await r.text()).trim());
+    } catch (e) { $("gpuV").textContent = "· " + e.message; gpuC.checked = !gpuC.checked; ponerGpu(gpuC.checked); }
+    setTimeout(verGpu, 4000);
+  });
+  verGpu(); setInterval(verGpu, 20000);
+
+  // ---------- conectores (docs/96) ----------
+  async function verConectores() {
+    const l = $("conectoresL");
+    l.innerHTML = "";
+    let d;
+    try { d = await (await fetch("/api/conectores", { cache: "no-store" })).json(); } catch { l.innerHTML = "<li>No se pudo leer.</li>"; return; }
+    $("conectoresB").hidden = !d.activo;
+    if (!d.activo) return;
+    $("conectoresR").textContent = "Carpeta: " + d.carpeta;
+    if (!d.conectores.length && !d.malos.length) l.innerHTML = "<li>Todavía no hay conectores en la carpeta.</li>";
+    const boton = (texto, accion) => { const b = document.createElement("button"); b.textContent = texto; b.addEventListener("click", accion); return b; };
+    for (const x of d.conectores) {
+      const li = document.createElement("li");
+      const cab = document.createElement("div");
+      cab.textContent = `${x.nombre} (versión ${x.version}) · ${x.aprobado ? "aprobado" : x.cambiado ? "CAMBIÓ desde que lo aprobaste: vuelve a aprobarlo" : "sin aprobar"} · ` +
+        `efectos: ${x.efectos.length ? x.efectos.join(", ") : "ninguno"}${x.dominios.length ? " · internet: sólo " + x.dominios.join(", ") : ""}${x.orden ? " · con orden de pasos" : ""} · huella ${x.huella}… `;
+      cab.appendChild(x.aprobado
+        ? boton("Retirar", async () => {
+            await fetch("/api/conectores/retirar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: x.nombre }) });
+            $("conectoresI").hidden = true; verConectores();
+          })
+        : boton("Probar y aprobar", async (e) => {
+            e.target.disabled = true; e.target.textContent = "Probando…";
+            const r = await (await fetch("/api/conectores/aprobar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre: x.nombre }) })).json();
+            $("conectoresI").textContent = (r.ok ? `«${x.nombre}» aprobado. Pruebas:\n` : `«${x.nombre}» NO se aprobó. Pruebas:\n`) + (r.informe || "");
+            $("conectoresI").hidden = false; verConectores();
+          }));
+      li.appendChild(cab);
+      const p = document.createElement("div");
+      p.className = "nota";
+      p.textContent = x.descripcion + " — " + x.herramientas.join(" · ");
+      li.appendChild(p);
+      l.appendChild(li);
+    }
+    for (const x of d.malos) { const li = document.createElement("li"); li.textContent = `${x.carpeta}: no es válido (${x.error})`; l.appendChild(li); }
+    // docs/102: actualizaciones (las que esperan en su carpeta y las que cambiaron en su sitio)
+    const A = $("conectoresA");
+    A.innerHTML = "";
+    $("conectoresAR").textContent = d.pendientes_carpeta ? "Carpeta de actualizaciones: " + d.pendientes_carpeta : "";
+    const informe = (r, nombre, verbo) => { $("conectoresI").textContent = (r.ok ? `«${nombre}» ${verbo}. Pruebas:\n` : `«${nombre}» NO se ${verbo}. Pruebas:\n`) + (r.informe || ""); $("conectoresI").hidden = false; };
+    const post = async (ruta, nombre) => (await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ nombre }) })).json();
+    for (const x of d.actualizaciones || []) {
+      const li = document.createElement("li");
+      if (!x.valido) { li.textContent = `${x.carpeta}: la actualización no es válida (${x.error})`; A.appendChild(li); continue; }
+      const cab = document.createElement("div");
+      cab.textContent = `${x.nombre}: ${x.actual ? "versión " + x.actual + " → " + x.version : "conector nuevo, versión " + x.version} · huella ${x.huella}…` + (x.igual ? " · es idéntica a la que está en uso" : "") + " ";
+      cab.appendChild(boton("Probar y aplicar", async (e) => {
+        e.target.disabled = true; e.target.textContent = "Probando…";
+        try { informe(await post("/api/conectores/actualizar", x.nombre), x.nombre, "aplicó"); } catch { $("conectoresI").textContent = "No se pudo aplicar."; $("conectoresI").hidden = false; }
+        verConectores();
+      }));
+      li.appendChild(cab);
+      const p = document.createElement("div");
+      p.className = "nota";
+      p.textContent = x.descripcion + ` — efectos: ${x.efectos.length ? x.efectos.join(", ") : "ninguno"}${x.dominios.length ? " · internet: sólo " + x.dominios.join(", ") : ""}`;
+      li.appendChild(p);
+      if (x.mas_permisos.length) {
+        const w = document.createElement("div");
+        w.className = "nota aviso-perm";
+        w.textContent = (x.actual ? "Pide más que la versión en uso: " : "Pide: ") + x.mas_permisos.join(", ");
+        li.appendChild(w);
+      }
+      A.appendChild(li);
+    }
+    for (const x of d.conectores.filter((c) => c.cambiado)) {
+      const li = document.createElement("li");
+      const cab = document.createElement("div");
+      cab.textContent = `${x.nombre} (versión ${x.version}): su carpeta cambió desde que lo aprobaste; no se usa hasta que lo revises. `;
+      cab.appendChild(boton("Revisar y aplicar", async (e) => {
+        e.target.disabled = true; e.target.textContent = "Probando…";
+        try { informe(await post("/api/conectores/aprobar", x.nombre), x.nombre, "aprobó"); } catch { $("conectoresI").textContent = "No se pudo probar."; $("conectoresI").hidden = false; }
+        verConectores();
+      }));
+      li.appendChild(cab);
+      A.appendChild(li);
+    }
+    if (!A.children.length) A.innerHTML = "<li>No hay actualizaciones pendientes.</li>";
+  }
+  $("conectoresBuscar").addEventListener("click", () => { $("conectoresI").hidden = true; verConectores(); });
+  $("conectoresB").addEventListener("click", async () => { $("conectoresI").hidden = true; await verConectores(); $("conectoresD").showModal(); });
+  verConectores();
+
+  // ---------- biblioteca ----------
+  async function verBiblioteca() {
+    try {
+      const b = await (await fetch("/api/biblioteca", { cache: "no-store" })).json();
+      const l = $("bibliotecaL");
+      l.innerHTML = "";
+      if (!b.archivos.length) l.innerHTML = "<li>Todavía no hay documentos.</li>";
+      for (const a of b.archivos) { const li = document.createElement("li"); li.textContent = `${a.nombre} · ${tam(a.bytes)}`; l.appendChild(li); }
+      $("bibliotecaR").textContent = "Carpeta: " + b.carpeta;
+    } catch {}
+  }
+  async function subirBiblioteca(files) {
+    const archivos = [];
+    for (const f of files) if (f.size <= 30 * 1024 * 1024) archivos.push({ nombre: f.name, datos: (await leer64(f)).split(",")[1] || "" });
+    if (!archivos.length) return;
+    $("zonaB").textContent = "Guardando…";
+    try {
+      const r = await (await fetch("/api/biblioteca", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ archivos }) })).json();
+      $("zonaB").textContent = (r.guardados.length ? "Guardados: " + r.guardados.join(", ") : "No se guardó nada") + (r.avisos ? " · " + r.avisos : "");
+    } catch { $("zonaB").textContent = "No se pudo guardar."; }
+    verBiblioteca();
+  }
+  $("bibliotecaB").addEventListener("click", async () => { await verBiblioteca(); $("zonaB").textContent = "Arrastra aquí documentos o haz clic para elegirlos"; $("bibliotecaD").showModal(); });
+  $("zonaB").addEventListener("click", () => $("archivoB").click());
+  $("archivoB").addEventListener("change", (e) => { subirBiblioteca([...e.target.files]); e.target.value = ""; });
+  $("zonaB").addEventListener("dragover", (e) => { e.preventDefault(); $("zonaB").classList.add("arrastre"); });
+  $("zonaB").addEventListener("dragleave", () => $("zonaB").classList.remove("arrastre"));
+  $("zonaB").addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); $("zonaB").classList.remove("arrastre"); subirBiblioteca([...e.dataTransfer.files]); });
+
+  // ---------- docs/69: modelos ----------
+  let relojModelos = null;
+  async function verModelos() {
+    let d;
+    try { d = await (await fetch("/api/modelos", { cache: "no-store" })).json(); } catch { return; }
+    const l = $("modelosL");
+    l.innerHTML = d.modelos.length ? "" : '<p class="nota">No hay catálogo (modelos\\catalogo.json).</p>';
+    const gb = (b) => num(b / 1e9, 1) + " GB";
+    for (const m of d.modelos) {
+      const x = document.createElement("div");
+      x.className = "modelo" + (m.id === d.activo ? " activo" : "");
+      const listo = m.faltan === 0, bajando = d.descarga.activa && d.descarga.id === m.id;
+      x.innerHTML = '<h3><span class="n"></span></h3><div class="datos"></div><div class="prog" hidden><div class="barra-p"><i></i></div><div class="datos pt"></div></div><div class="botones"></div>';
+      x.querySelector(".n").textContent = m.nombre;
+      if (m.id === d.activo) x.querySelector("h3").insertAdjacentHTML("beforeend", '<span class="sello2">en uso</span>');
+      x.querySelector(".datos").textContent = [m.parametros ? m.parametros + " parámetros" : "", gb(m.bytes) + " en " + m.archivos + " archivos", m.vision ? "ve imágenes" : "",
+        listo ? "instalado" : `faltan ${m.archivos_faltan} archivos (${gb(m.faltan)})`, m.notas].filter(Boolean).join(" · ");
+      const b = x.querySelector(".botones");
+      if (bajando || (d.descarga.id === m.id && d.descarga.estado === "error")) {
+        const p = x.querySelector(".prog"); p.hidden = false;
+        const fr = d.descarga.total ? d.descarga.hecho / d.descarga.total : 0;
+        p.querySelector("i").style.width = (100 * fr).toFixed(1) + "%";
+        p.querySelector(".pt").textContent = d.descarga.estado === "error" ? "Error: " + d.descarga.error
+          : `${d.descarga.estado === "comprobando" ? "comprobando" : "bajando"} ${d.descarga.archivo} · ${gb(d.descarga.hecho)} de ${gb(d.descarga.total)} (${num(100 * fr, 1)} %)`;
+      }
+      const boton = (txt, clase, fn, dis) => { const k = document.createElement("button"); k.type = "button"; k.textContent = txt; if (clase) k.className = clase; k.disabled = !!dis; k.addEventListener("click", fn); b.appendChild(k); };
+      if (listo && m.id !== d.activo) boton("Usar este modelo", "usar", () => elegirModelo(m, x), ocupado || !d.gestiona_motor);
+      if (!listo && !bajando) boton("Descargar", "", () => accion("/api/modelos/descargar", m.id), !m.liga);
+      if (bajando) boton("Pausar", "", () => accion("/api/modelos/cancelar", m.id));
+      if (!listo && !m.liga) b.insertAdjacentHTML("beforeend", '<span class="nota">todavía sin liga de descarga</span>');
+      l.appendChild(x);
+    }
+    clearTimeout(relojModelos);
+    if ($("modelosD").open && d.descarga.activa) relojModelos = setTimeout(verModelos, 2000);
+  }
+  async function accion(ruta, id) {
+    try { const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }); if (!r.ok) aviso((await r.text()).trim()); } catch {}
+    verModelos();
+  }
+  async function elegirModelo(m, x) {
+    x.querySelectorAll("button").forEach((k) => (k.disabled = true));
+    x.querySelector(".botones").insertAdjacentHTML("beforeend", '<span class="nota">reiniciando el motor…</span>');
+    try { const r = await fetch("/api/modelos/elegir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id }) }); if (!r.ok) aviso((await r.text()).trim()); } catch {}
+    verModelos(); estado();
+  }
+  $("modelosB").addEventListener("click", async () => { await verModelos(); $("modelosD").showModal(); });
+  $("modelosD").addEventListener("close", () => clearTimeout(relojModelos));
+
+  // ---------- memoria ----------
+  $("memoriaB").addEventListener("click", async () => {
+    try {
+      const m = await (await fetch("/api/memoria", { cache: "no-store" })).json();
+      const l = $("memoriaL");
+      l.innerHTML = "";
+      if (!m.entradas.length) l.innerHTML = "<li>Todavía no hay recuerdos.</li>";
+      for (const e of m.entradas) { const li = document.createElement("li"); li.textContent = e; l.appendChild(li); }
+      $("memoriaR").textContent = m.cifrada ? "Archivo (cifrado con el sello de este equipo; no se edita a mano): " + m.archivo : "Archivo (se puede editar): " + m.archivo;
+    } catch {}
+    $("memoriaD").showModal();
+  });
+
+  // ---------- docs/102: importar y exportar ----------
+  $("datosB").addEventListener("click", () => { $("exportarR").textContent = ""; $("zonaI").textContent = "Arrastra aquí un archivo exportado de Quetzal o haz clic para elegirlo"; $("datosD").showModal(); });
+  $("exportarB").addEventListener("click", async () => {
+    const b = $("exportarB");
+    b.disabled = true; $("exportarR").textContent = "Preparando…";
+    try {
+      const r = await fetch("/api/exportar", { cache: "no-store" });
+      if (!r.ok) throw new Error("error " + r.status);
+      const t = await r.text();
+      const d = JSON.parse(t);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([t], { type: "application/json" }));
+      a.download = "quetzal_" + (d.fecha || "").replace(/[^0-9]/g, "").slice(0, 12) + ".json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      $("exportarR").textContent = `Listo: ${d.platicas.length} pláticas y ${d.memoria.length} recuerdos (${tam(t.length)}), en tu carpeta de descargas.`;
+    } catch (e) { $("exportarR").textContent = "No se pudo exportar: " + e.message; }
+    b.disabled = false;
+  });
+  async function importar(f) {
+    if (!f) return;
+    const z = $("zonaI");
+    z.textContent = "Importando " + f.name + "…";
+    try {
+      const r = await (await fetch("/api/importar", { method: "POST", headers: { "Content-Type": "application/json" }, body: await f.text() })).json();
+      if (!r.ok) throw new Error(r.error || "no se pudo");
+      z.textContent = `Hecho: ${r.nuevas} pláticas nuevas` + (r.renombradas ? `, ${r.renombradas} con otro nombre (ya había una distinta con el mismo)` : "") + (r.iguales ? `, ${r.iguales} ya estaban` : "") +
+        (r.malas ? `, ${r.malas} no se pudieron leer` : "") + ` · ${r.memoria} recuerdos nuevos` + (r.sin_adjuntos ? ` · ${r.sin_adjuntos} mensajes sin sus imágenes o adjuntos` : "") + ".";
+      listar(); estado();
+    } catch (e) { z.textContent = "No se importó: " + e.message; }
+  }
+  $("zonaI").addEventListener("click", () => $("archivoI").click());
+  $("archivoI").addEventListener("change", (e) => { importar(e.target.files[0]); e.target.value = ""; });
+  $("zonaI").addEventListener("dragover", (e) => { e.preventDefault(); $("zonaI").classList.add("arrastre"); });
+  $("zonaI").addEventListener("dragleave", () => $("zonaI").classList.remove("arrastre"));
+  $("zonaI").addEventListener("drop", (e) => { e.preventDefault(); e.stopPropagation(); $("zonaI").classList.remove("arrastre"); importar(e.dataTransfer.files[0]); });
+
+  // ---------- eventos ----------
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const t = texto.value; texto.value = ""; crecer();
+    if (ocupado) aLaCola(t);  // antes se perdía: la caja se vaciaba y enviar() no hacía nada
+    else enviar(t);
+  });
+  texto.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
+  function crecer() { texto.style.height = "auto"; texto.style.height = Math.min(texto.scrollHeight, window.innerHeight * 0.4) + "px"; }
+  texto.addEventListener("input", crecer);
+  detenerB.addEventListener("click", () => { if (ctrl) ctrl.abort(); });
+  $("nueva").addEventListener("click", () => empezar(false));
+  $("nuevoFantasma").addEventListener("click", () => empezar(true));
+  $("menu").addEventListener("click", () => document.body.classList.toggle("lado-abierto"));
+  function cerrarLado() { document.body.classList.remove("lado-abierto"); }
+
+  ponerModo(); portada(); estado(); listar(); texto.focus();
+  setInterval(() => { if (!ocupado) estado(); }, 15000);
+})();
+</script>
+</body>
+</html>

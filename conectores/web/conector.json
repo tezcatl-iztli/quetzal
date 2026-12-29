@@ -1,0 +1,20 @@
+{
+  "nombre": "web",
+  "version": "1",
+  "descripcion": "Lee páginas de Wikipedia en español (sólo lectura, HTTPS) y devuelve su texto",
+  "descripcion_larga": "Descarga una página de es.wikipedia.org y devuelve su texto sin etiquetas (hasta 8000 bytes). No sigue redirecciones a otros sitios. Sirve para consultar un dato que no sabes o que puede haber cambiado. La ruta de un artículo es /wiki/ seguido del título con guiones bajos, por ejemplo /wiki/Quetzal.",
+  "programa": "web.exe",
+  "interprete": "",
+  "red": ["es.wikipedia.org"],
+  "herramientas": [
+    {
+      "nombre": "leer",
+      "descripcion": "Lee una página de un dominio permitido y devuelve su texto",
+      "efecto": ["red"],
+      "parametros": [
+        {"nombre": "dominio", "tipo": "cadena", "requerido": true, "valores": ["es.wikipedia.org"], "descripcion": "el dominio"},
+        {"nombre": "ruta", "tipo": "cadena", "requerido": true, "max_bytes": 500, "descripcion": "la ruta, empieza por /, por ejemplo /wiki/Quetzal"}
+      ]
+    }
+  ]
+}

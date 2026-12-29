@@ -1,0 +1,5 @@
+{"herramienta": "evaluar", "args": {"expresion": "1/3 + 1/6"}, "espera": "1/2 = 0.5"}
+{"herramienta": "evaluar", "args": {"expresion": "2^64"}, "espera": "18446744073709551616"}
+{"herramienta": "evaluar", "args": {"expresion": "(2/3 + 5^20) * 1.5 - 1/3", "decimales": 5}, "espera": "858306884765629/6 ≈ 143051147460938.16667"}
+{"herramienta": "evaluar", "args": {"expresion": "0.1 + 0.2"}, "espera": "3/10 = 0.3"}
+{"herramienta": "evaluar", "args": {"expresion": "2340 * 0.175"}, "espera": "819/2 = 409.5"}

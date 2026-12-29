@@ -1,0 +1,67 @@
+# Diseño y medidas
+
+Quetzal es un asistente local: un motor propio en C++ que ejecuta Qwen4-35B-A3B y una página en `127.0.0.1`. Las cifras de este documento se midieron en un portátil con Ryzen 3 7320U (4 núcleos) y 7,2 GB de RAM, sin tarjeta gráfica dedicada, salvo que se diga otra cosa. En otro equipo serán distintas.
+
+## El problema
+
+El modelo tiene unos 32 000 millones de parámetros y sus archivos ocupan 43,6 GB. No cabe en la memoria del equipo: en cada token, la mayor parte se lee del SSD y en RAM fija quedan unos 1,9 GB.
+
+## Cómo está hecho
+
+| pieza | qué hace |
+|---|---|
+| Expertos | 4 bits (GPTQ) con 16 niveles de Lloyd–Max calibrados con 4 000 tokens que escribió el propio modelo |
+| Atención lineal | `out_proj` a 8 bits; `in_proj_qkv` con q y v a 5 bits y k a 4; `in_proj_z` a 5 bits |
+| Parte densa | enteros de 8 bits en grupos de 64 |
+| Cabeza de salida | tabla en dos etapas |
+| Caché de atención | K/V en 8 bits |
+| Lectura por capas | los mensajes largos se leen capa a capa |
+| Contexto | hasta 32 768 tokens |
+
+El motor sólo necesita AVX2 y FMA. No usa AVX-512.
+
+## Cómo se decide qué entra
+
+Cada cambio de los pesos pasa por una regla fijada antes de medir:
+
+- una medida nula que tiene que salir idéntica;
+- la divergencia (KL) respecto a la referencia debe bajar al menos un 5 %;
+- el tiempo no puede subir más de un 10 %.
+
+La referencia es una copia del modelo con los expertos a 8 bits, que está a 44 dB del original. **No se ha comparado contra el modelo original sin cuantizar.**
+
+## Calidad
+
+60 caminos, 2 196 tokens:
+
+| | KL a la referencia | mismo token que la referencia |
+|---|---|---|
+| 4 bits de partida | 0,1356 | 86,52 % |
+| lo publicado | 0,0825 | 90,16 % |
+
+## Velocidad
+
+| qué | medida |
+|---|---|
+| Escribir | entre 0,25 y 0,8 s por token, según el momento y lo que haya abierto |
+| Leer un mensaje de 7 024 tokens | de 1 208 s al empezar a 391 s |
+
+La versión de Linux se probó sólo en WSL con 4 GB de RAM y fue más lenta: 1,10 s por token.
+
+## Lo que se probó y no entró
+
+| idea | resultado |
+|---|---|
+| Usar la gráfica integrada (Radeon 610M) para los productos | exacta, pero de 5 a 10 veces más lenta que el procesador |
+| Más bits en la atención lineal | bajaba la KL, pero subía el tiempo: quedó el reparto de 5 y 4 bits |
+
+## Modo agente y sus límites
+
+- Nada escucha fuera de `127.0.0.1`.
+- El agente trabaja en una carpeta propia. Escribir fuera de ella pide confirmación y se puede deshacer.
+- **Límite conocido en Windows:** los comandos que declaran que van a escribir un archivo no comprueban si está oculto. Piden confirmación y se pueden deshacer, pero conviene leer la ruta antes de aceptar.
+- Que una respuesta venga acompañada de una medida de duda no significa que sea verdadera.
+
+## Huella de referencia
+
+El motor produce, con el mismo equipo y compilador, las mismas salidas bit a bit. La huella de referencia y su texto se publicarán más adelante. En Windows el motor se compila con `ucrt64`; con `mingw64` cambian `exp` y `log` del sistema, y con ellos la huella.

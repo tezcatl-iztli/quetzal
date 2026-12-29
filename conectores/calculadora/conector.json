@@ -1,0 +1,20 @@
+{
+  "nombre": "calculadora",
+  "version": "2",
+  "descripcion": "Aritmética exacta con fracciones y enteros de cualquier tamaño (+ − × / ^ y paréntesis)",
+  "descripcion_larga": "Calcula sin redondear: suma, resta, multiplicación, división, potencias enteras y paréntesis, con números enteros, decimales o fracciones de hasta 4000 cifras. Úsala en cuanto haya que hacer una cuenta, por pequeña que sea («cuánto es…», sumar, restar, multiplicar, dividir, elevar a una potencia, sacar un porcentaje o una fracción): tú no calculas bien de memoria.",
+  "programa": "calculadora.exe",
+  "interprete": "",
+  "red": [],
+  "herramientas": [
+    {
+      "nombre": "evaluar",
+      "descripcion": "Calcula exactamente una expresión aritmética; si no es entera, añade su valor decimal (= exacto o ≈ redondeado)",
+      "efecto": [],
+      "parametros": [
+        {"nombre": "expresion", "tipo": "cadena", "requerido": true, "max_bytes": 2000, "descripcion": "por ejemplo (2/3 + 5^20) * 1.5"},
+        {"nombre": "decimales", "tipo": "entero", "requerido": false, "max_bytes": 3, "descripcion": "cuántos decimales (0 a 200)"}
+      ]
+    }
+  ]
+}

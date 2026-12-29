@@ -1,0 +1,69 @@
+{
+    "version":  1,
+    "nota":  "Catálogo del escalón (quetzal_escalon.ps1): motor 100 con giros de RoPE del núcleo del toroide del usuario (--rope toroide, docs/99), K/V en 8 bits (--kv8, docs/100) y atención AVX2 (--atencion-simd, docs/101); «contexto» = --max-contexto (32 768; sin el campo, 8192), docs/102. Desde el motor 108 (docs/106 §12-13): --bucles cortar (una respuesta que repite un trozo se detiene; los números largos no cuentan como bucle). Desde el motor 110 (docs/107): --lectura-capas 2048 (los mensajes largos se leen capa a capa, 2,2-2,3 veces más rápido). Desde 2026-12-20 (docs/108 §9): «sistema» = web\\quetzal_sistema_escalon.txt (el texto v2 con la frase de las dudas; el de quetzal.ps1, web\\quetzal_sistema.txt, no cambia). Desde el motor 117 (docs/108 §10): --dudas-completar 3 (de las tres dudas mayores de cada respuesta, el motor sigue el otro camino hasta que la palabra cierra; no cambia ningún token). Desde 2026-12-21 (docs/110 §12): motor 120 e índice qwen4_lloyd.ngc, expertos de 4 bits con niveles Lloyd–Max (herramienta autofagia; KL a la copia de 8 bits −10,1 %, misma velocidad). Desde 2026-12-21 (docs/110 §14): índice qwen4_lloyd_sin_out.ngc, out_proj de la atención lineal a 8 bits. Desde 2026-12-21 11:14 (docs/110 §14.1, puerta LLOZ): qwen4_lloyd_sin_out_z.ngc, también in_proj_z a 8 bits. Desde 2026-12-22 18:04 (docs/110 §18, puerta QVZ5): motor 129 e índice qwen4_lloyd_qkvqv5_z5.ngc, in_proj_qkv con q y v a 5 bits y k a 4, in_proj_z a 5 bits (GPTQ con la Σ propia); KL a la copia de 8 bits 0,0825, 0,896 veces el tiempo de LLOZ. Las puertas dejan sus copias catalogo_escalon.json.antes_<etiqueta>; la lista archivos la rehace herramientas\\autofagia\\catalogo_archivos.ps1 (docs/113). Copias: catalogo_escalon.json.antes_lloyd_out (sólo Lloyd–Max), catalogo_escalon.json.antes_lloyd (índice qwen4_oficial_opt8s.ngc, motor 117), catalogo_escalon.json.antes_117 (sin --dudas-completar), catalogo_escalon.json.antes_docs108 (con el texto de sistema anterior), catalogo_escalon.json.antes_docs107 (sin --lectura-capas), catalogo_escalon.json.antes_docs106 (sin --bucles), catalogo_escalon.json.antes_docs102 (motor 96), .antes_docs99 (sin toroide). RAM fija en 2331 MB (docs/97 §5: con 1600 escribe al doble de lento y sólo ahorra ~240 MB) sin pasar por el agente de equipo, para que arranque con el navegador y VS Code abiertos (Windows saca a disco lo que esté en reposo). docs/69: modelos que Quetzal sabe usar. Rutas relativas a la carpeta del core. liga = carpeta de descarga (Hugging Face, .../resolve/main/); vacía hasta que se suba.",
+    "modelos":  [
+                    {
+                        "id":  "qwen4-35b-a3b",
+                        "nombre":  "Qwen4-35B-A3B (Yóllotl Quetzalcoatl, 4 bits)",
+                        "parametros":  "32 212 254 720",
+                        "notas":  "expertos 4 bits GPTQ con 16 niveles Lloyd–Max (docs/110 §12; sólo motor 119 o posterior); atención lineal: out_proj a 8 bits, in_proj_qkv con q y v a 5 bits y k a 4, in_proj_z a 5 bits (.q4c v3 con bits por tramo de filas; sólo motor 127 o posterior; docs/110 §14 y §18); lm_head en dos etapas; giros de RoPE con el núcleo del toroide del usuario (--rope toroide, docs/99); K/V en 8 bits (--kv8, docs/100) y atención AVX2 (--atencion-simd, docs/101); contexto 32 768 tokens (docs/102); la huella vigente es el campo huella, con el texto pruebas\\datos\\texto_huellas.txt desde el byte 1290905 (docs/113; la oficial opt8s con las mismas opciones: a45f91a7d47649a5; con el corpus de libros, que ya no se usa, era 3a062897a7991382)",
+                        "carpeta":  "modelos\\qwen4",
+                        "indice":  "modelos\\qwen4\\qwen4_lloyd_qkvqv5_z5.ngc",
+                        "tokenizador":  "modelos\\qwen4\\tokenizer.json",
+                        "visual":  "modelos\\qwen4\\visual_qwen4.ngv",
+                        "opciones":  "--ram auto --adelanto --pequenos --rope toroide --kv8 --atencion-simd --bucles cortar --lectura-capas 2048 --dudas-completar 3",
+                        "opciones_respaldo":  "--ram auto --adelanto --pequenos --rope toroide --kv8 --atencion-simd --bucles cortar --lectura-capas 2048 --dudas-completar 3",
+                        "contexto":  32768,
+                        "sistema":  "web\\quetzal_sistema_escalon.txt",
+                        "huella":  "2cc752eabcf33c69",
+                        "liga":  "https://huggingface.co/tezcatl-iztli/Quetzal-Qwen4-35B-A3B-q4/resolve/main/",
+                        "archivos":  [
+                                         {
+                                             "nombre":  "qwen4_lloyd_qkvqv5_z5.ngc",
+                                             "bytes":  327680,
+                                             "crc32c":  "baed2978"
+                                         },
+                                         {
+                                             "nombre":  "denso_int8.nexllm",
+                                             "bytes":  3006832128,
+                                             "crc32c":  "889e2de9"
+                                         },
+                                         {
+                                             "nombre":  "ngramas.nexllm",
+                                             "bytes":  21760610304,
+                                             "crc32c":  "1f9231fc"
+                                         },
+                                         {
+                                             "nombre":  "expertos_q4_lloyd.q4e",
+                                             "bytes":  17112764416,
+                                             "crc32c":  "fa5d3ecb"
+                                         },
+                                         {
+                                             "nombre":  "lineal_qkv_qv5_z5.q4c",
+                                             "bytes":  503322752,
+                                             "crc32c":  "646b7a36"
+                                         },
+                                         {
+                                             "nombre":  "cabeza2_8x64_4x1984.tabla",
+                                             "bytes":  288956416,
+                                             "crc32c":  "23f8fca5"
+                                         },
+                                         {
+                                             "nombre":  "tokenizer.json",
+                                             "bytes":  12809320,
+                                             "crc32c":  "ce35bff5"
+                                         },
+                                         {
+                                             "nombre":  "visual_qwen4.ngv",
+                                             "bytes":  893599744,
+                                             "crc32c":  "0d3a17a2"
+                                         },
+                                         {
+                                             "nombre":  "metacognicion.cal",
+                                             "bytes":  266,
+                                             "crc32c":  "b8dbed00"
+                                         }
+                                     ]
+                    }
+                ]
+}

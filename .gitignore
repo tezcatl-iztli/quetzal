@@ -1,0 +1,7 @@
+# binarios compilados
+build/
+build_antes_*/
+# lo del usuario: pláticas, memoria, conectores aprobados, catálogo local
+quetzal_datos/
+# los pesos de Qwen4 (van en Hugging Face)
+modelos/qwen4/

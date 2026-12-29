@@ -1,0 +1,38 @@
+# Comprueba las dos firmas de cada propuesta: el DCO en cada commit y la casilla del CLA (CONTRIBUTING.md).
+# Usa pull_request_target para que la propuesta no pueda cambiar esta comprobación. Por eso NO debe descargar ni ejecutar
+# nada de la propuesta: sólo lee sus datos, con permiso de lectura.
+name: firmas
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  firmas:
+    runs-on: ubuntu-latest
+    steps:
+      - name: DCO y CLA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMERO: ${{ github.event.pull_request.number }}
+          TEXTO: ${{ github.event.pull_request.body }}
+        run: |
+          mal=0
+          gh api --paginate "repos/$REPO/pulls/$NUMERO/commits" \
+            --jq '.[] | select((.parents | length) < 2) | [.sha[0:7], .commit.author.email, (.commit.message | @base64)] | @tsv' > commits.tsv
+          [ -s commits.tsv ] || { echo "::error::no se pudieron leer los commits"; exit 1; }
+          while IFS="$(printf '\t')" read -r sha correo mensaje; do
+            if printf '%s' "$mensaje" | base64 -d | tr -d '\r' | grep -i '^Signed-off-by: .' | grep -qiF "<$correo>"; then
+              echo "DCO bien: $sha"
+            else
+              echo "::error::DCO: falta Signed-off-by con el correo del autor en $sha (git commit -s)"; mal=1
+            fi
+          done < commits.tsv
+          if printf '%s\n' "$TEXTO" | grep -qiE '^[[:space:]]*[-*] \[x\] Acepto el CLA de Quetzal, versión 1\.0'; then
+            echo "CLA bien"
+          else
+            echo "::error::CLA: marca la casilla de aceptación en la descripción (ver CLA.md)"; mal=1
+          fi
+          exit $mal
