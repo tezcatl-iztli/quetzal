@@ -1,15 +1,51 @@
 ﻿# Quetzal — compilar.ps1
 # Compila el motor de Qwen4, la interfaz de Quetzal, el agente de equipo y los tres conectores en build\.
-# Necesita MSYS2 (https://www.msys2.org) con g++ en ucrt64 y en mingw64:
-#   pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-x86_64-gcc
-# El motor se compila con ucrt64: con mingw64 cambian exp/log y la huella del modelo deja de ser la del catálogo.
-# Uso: powershell -NoProfile -ExecutionPolicy Bypass -File compilar.ps1 [-Msys C:\msys64]
-param([string]$Msys = 'C:\msys64')
+# El compilador (g++ con UCRT) se busca en -Msys, en compilador\ y en C:\msys64. Si no está, se descarga de la liga oficial que da
+# ligas.json, se comprueba su SHA-256 y se deja en compilador\ (no instala nada en Windows: para quitarlo, borra esa carpeta).
+# El motor necesita UCRT: con mingw64 (msvcrt) cambian exp/log y la huella del modelo deja de ser la del catálogo.
+# Uso: powershell -NoProfile -ExecutionPolicy Bypass -File compilar.ps1 [-Msys C:\msys64] [-SinDescargar]
+param([string]$Msys = '', [switch]$SinDescargar)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
-$ucrt = Join-Path $Msys 'ucrt64\bin'; $mingw = Join-Path $Msys 'mingw64\bin'
-if (-not (Test-Path (Join-Path $ucrt 'g++.exe'))) { throw "falta g++ de ucrt64 en $ucrt" }
-if (-not (Test-Path (Join-Path $mingw 'g++.exe'))) { Write-Output "(sin g++ de mingw64: la interfaz y los conectores se compilan con ucrt64)"; $mingw = $ucrt }
+
+function Get-Compilador {
+    $propio = Join-Path $PSScriptRoot 'compilador\mingw64\bin'
+    if ($Msys) {
+        $b = Join-Path $Msys 'ucrt64\bin'
+        if (-not (Test-Path (Join-Path $b 'g++.exe'))) { throw "falta g++ de ucrt64 en $b" }
+        return $b
+    }
+    foreach ($b in $propio, 'C:\msys64\ucrt64\bin') { if (Test-Path (Join-Path $b 'g++.exe')) { return $b } }
+    $L = (ConvertFrom-Json ([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'ligas.json'), [Text.Encoding]::UTF8))).compilador_windows
+    if ($SinDescargar) { throw "falta g++. Descárgalo de $($L.pagina) y descomprímelo en compilador\, o quita -SinDescargar" }
+    $libre = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($PSScriptRoot))).AvailableFreeSpace
+    if ($libre -lt 2GB) { throw ("el compilador necesita 2 GB libres y hay {0:N1}" -f ($libre / 1GB)) }
+    $zip = Join-Path $PSScriptRoot 'compilador.zip.parte'; $tmp = Join-Path $PSScriptRoot 'compilador.parte'
+    Write-Host "No hay g++: se descarga $($L.nombre) (unos 264 MB)"
+    Write-Host "  de $($L.liga)"
+    # curl y tar vienen con Windows 10 y 11; curl sigue donde se quedó si se cortó antes
+    & "$env:SystemRoot\System32\curl.exe" --fail --location --retry 5 --continue-at - --progress-bar --output $zip $L.liga | Out-Host
+    if ($LASTEXITCODE -ne 0) { throw "no se pudo descargar el compilador (curl $LASTEXITCODE). Vuelve a lanzar esto para seguir donde se quedó" }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $L.sha256) {
+        Move-Item -LiteralPath $zip "$zip.malo" -Force
+        throw 'el compilador descargado no coincide con su SHA-256: no se usa (quedó como compilador.zip.parte.malo)'
+    }
+    Write-Host 'SHA-256 comprobado. Descomprimiendo (cerca de 1 GB)...'
+    if (Test-Path $tmp) { Remove-Item -LiteralPath $tmp -Recurse -Force }  # restos de un intento anterior de este mismo guion
+    New-Item -ItemType Directory -Force $tmp | Out-Null
+    & "$env:SystemRoot\System32\tar.exe" -xf $zip -C $tmp | Out-Host
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $tmp 'mingw64\bin\g++.exe'))) { throw 'no se pudo descomprimir el compilador' }
+    Move-Item -LiteralPath $tmp (Join-Path $PSScriptRoot 'compilador')
+    Remove-Item -LiteralPath $zip
+    return $propio
+}
+$ucrt = Get-Compilador
+$mingw = $ucrt
+if ($ucrt -like '*\ucrt64\bin') {  # MSYS2: la interfaz y los conectores, con mingw64 si está
+    $m = Join-Path (Split-Path -Parent (Split-Path -Parent $ucrt)) 'mingw64\bin'
+    if (Test-Path (Join-Path $m 'g++.exe')) { $mingw = $m }
+}
+Write-Output "compilador: $ucrt"
 New-Item -ItemType Directory -Force build, build\conectores | Out-Null
 $base = $env:PATH
 function Compilar-Con([string]$bin, [string]$que, [string[]]$args_) {

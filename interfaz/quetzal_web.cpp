@@ -1860,6 +1860,13 @@ static bool bajar(const std::string& url, const fs::path& destino, uint64_t tota
     fs::create_directories(destino.parent_path(), ec);
     uint64_t ya = fs::exists(parte, ec) ? fs::file_size(parte, ec) : 0;
     if (ya > total) ya = 0;
+    auto poner = [&] {
+        if (fs::exists(destino, ec)) fs::rename(destino, destino.wstring() + L".anterior_" + ancho(fecha("%Y%m%d%H%M%S")), ec);  // nunca se borra
+        fs::rename(parte, destino, ec);
+        if (ec) { err = "no se pudo poner en su sitio " + ruta_u8(destino); return false; }
+        return true;
+    };
+    if (ya && ya == total) return poner();  // ya estaba entero (se apagó antes de ponerlo en su sitio); el CRC lo comprueba quien llama
     HINTERNET s = WinHttpOpen(L"Quetzal/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     HINTERNET c = s ? WinHttpConnect(s, host, uc.nPort, 0) : nullptr;
     HINTERNET r = c ? WinHttpOpenRequest(c, L"GET", ruta.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, uc.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
@@ -1897,11 +1904,9 @@ static bool bajar(const std::string& url, const fs::path& destino, uint64_t tota
     if (!err.empty()) return false;
     if (!seguir) { err = "cancelada"; return false; }
     if (n != total) { err = "tamaño distinto: " + std::to_string(n) + " de " + std::to_string(total) + " bytes"; return false; }
-    if (fs::exists(destino, ec)) fs::rename(destino, destino.wstring() + L".anterior_" + ancho(fecha("%Y%m%d%H%M%S")), ec);  // nunca se borra
-    fs::rename(parte, destino, ec);
-    if (ec) { err = "no se pudo poner en su sitio " + ruta_u8(destino); return false; }
-    return true;
+    return poner();
 }
+
 #endif
 // baja (en otro hilo) los archivos que faltan de un modelo y comprueba sus CRC
 static void descargar_modelo(std::string id) {

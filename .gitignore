@@ -5,3 +5,7 @@ build_antes_*/
 quetzal_datos/
 # los pesos de Qwen4 (van en Hugging Face)
 modelos/qwen4/
+# el compilador descargado (ligas.json)
+compilador/
+compilador.parte/
+compilador.zip.parte*
