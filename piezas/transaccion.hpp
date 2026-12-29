@@ -169,7 +169,7 @@ inline bool guardar_atomico_w(const std::wstring& abs, const void* datos, size_t
     }
     CloseHandle(h);
     if (!ok) return det::mal(error, "fallo al escribir o al releer el temporal (queda ahí; el archivo no se tocó)");
-    if (!MoveFileExW(tmp.c_str(), largo(abs).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    if (!detalle_atomico::con_reintentos([&] { return MoveFileExW(tmp.c_str(), largo(abs).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0; }))
         return det::mal(error, "no se pudo poner el temporal en su sitio (error " + std::to_string(GetLastError()) + "); el archivo no se tocó");
     return true;
 }

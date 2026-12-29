@@ -4,7 +4,7 @@
 //   · no comprobaba el resultado de FlushFileBuffers  → aquí, si falla, no se reemplaza nada;
 //   · `save_aeth_file` no era atómico y la cabecera quedaba fuera del CRC → aquí el contenido entero se relee del disco
 //     y se compara por CRC32C (SSE4.2) antes de reemplazar;
-//   · el .bak se hacía con CopyFile, sin flush (y lo sobrescribía) → aquí el archivo viejo pasa a copia RENOMBRÁNDOLO
+//   · el .bak se hacía con CopyFile, sin flush (y lo sobrescribía) → aquí la copia es un ENLACE DURO al archivo viejo
 //     (sin copiar bytes) y sólo si la copia no existe: nunca se borra ni se sobrescribe nada;
 //   · en POSIX no hacía fsync del directorio → aquí sí.
 // Garantía: tras un corte en cualquier momento, `ruta` tiene el contenido viejo entero o el nuevo entero; nunca una
@@ -14,6 +14,7 @@
 #pragma once
 #include <nmmintrin.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -50,6 +51,19 @@ inline bool mal(std::string* e, const std::string& m) {
     if (e) *e = m;
     return false;
 }
+#ifdef _WIN32
+// Poner el temporal en su sitio. Si otro programa tiene el archivo abierto un instante (antivirus, editor), Windows dice
+// «acceso denegado» o «en uso»: se reintenta hasta 8 veces, 0,36 s en total.
+template <class F>
+inline bool con_reintentos(F mover) {
+    for (DWORD i = 1;; ++i) {
+        if (mover()) return true;
+        const DWORD e = GetLastError();
+        if (i > 8 || (e != ERROR_ACCESS_DENIED && e != ERROR_SHARING_VIOLATION)) return SetLastError(e), false;
+        Sleep(10 * i);
+    }
+}
+#endif
 }  // namespace detalle_atomico
 
 // Escribe `n` bytes en `ruta` de forma atómica. Si `copia` no está vacía y `ruta` existe, el archivo viejo queda como
@@ -58,7 +72,8 @@ inline bool guardar_atomico(const std::string& ruta, const void* datos, size_t n
     using detalle_atomico::mal;
     const uint32_t crc = crc32c_atomico(datos, n);
 #ifdef _WIN32
-    const std::string tmp = ruta + ".tmp_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(GetTickCount64());
+    static std::atomic<unsigned> cuenta{0};  // dos guardados en el mismo tic del reloj no chocan
+    const std::string tmp = ruta + ".tmp_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(GetTickCount64()) + "_" + std::to_string(cuenta++);
     HANDLE h = CreateFileA(tmp.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_FLAG_WRITE_THROUGH, nullptr);
     if (h == INVALID_HANDLE_VALUE) return mal(error, "no se puede crear " + tmp);
     bool ok = true;
@@ -86,14 +101,17 @@ inline bool guardar_atomico(const std::string& ruta, const void* datos, size_t n
     CloseHandle(h);
     if (!ok) return mal(error, "fallo al escribir o al releer " + tmp + " (queda ahí; " + ruta + " no se tocó)");
     if (!copia.empty() && GetFileAttributesA(ruta.c_str()) != INVALID_FILE_ATTRIBUTES) {
-        if (!MoveFileExA(ruta.c_str(), copia.c_str(), MOVEFILE_WRITE_THROUGH))  // sin REPLACE: la copia no se sobrescribe
+        // enlace duro (nota de Gemini, §8): la copia es otro nombre del mismo archivo y `ruta` no falta en ningún momento.
+        // Sin enlaces duros (FAT, exFAT) se copian los bytes. Ninguno de los dos sobrescribe una copia que ya exista.
+        if (!CreateHardLinkA(copia.c_str(), ruta.c_str(), nullptr) && (GetLastError() == ERROR_ALREADY_EXISTS || !CopyFileA(ruta.c_str(), copia.c_str(), TRUE)))
             return mal(error, "no se pudo dejar la copia " + copia + " (¿ya existe?); " + ruta + " no se tocó, lo nuevo está en " + tmp);
     }
-    if (!MoveFileExA(tmp.c_str(), ruta.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    if (!detalle_atomico::con_reintentos([&] { return MoveFileExA(tmp.c_str(), ruta.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0; }))
         return mal(error, "no se pudo poner " + tmp + " en " + ruta);
     return true;
 #else
-    const std::string tmp = ruta + ".tmp_" + std::to_string(getpid());
+    static std::atomic<unsigned> cuenta{0};  // si un guardado falló y dejó su temporal, el siguiente no choca con él
+    const std::string tmp = ruta + ".tmp_" + std::to_string(getpid()) + "_" + std::to_string(cuenta++);
     const int fd = open(tmp.c_str(), O_RDWR | O_CREAT | O_EXCL, 0644);
     if (fd < 0) return mal(error, "no se puede crear " + tmp);
     bool ok = true;

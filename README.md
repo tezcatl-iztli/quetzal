@@ -20,28 +20,28 @@ Los pesos se calibraron con matemática y con tokens escritos por el propio mode
 - `out_proj` de la atención lineal a 8 bits;
 - `in_proj_qkv` (q y v a 5 bits, k a 4) e `in_proj_z` a 5 bits.
 
-## Ganancia y velocidad
+## Cabida y velocidad
 
-Son dos cosas distintas, y Quetzal busca la primera.
+Quetzal mete un modelo de 35 000 millones de parámetros en un equipo que ya tienes. Lo que cabe en la memoria rápida va rápido; el resto se lee del SSD.
 
-| | Modelo entero en una tarjeta gráfica | Quetzal |
-|---|---|---|
-| Qué gana | **velocidad**: por ejemplo, 30 tokens por segundo | **cabida**: un modelo de 35 000 millones de parámetros en un equipo que ya tienes |
-| Memoria | unos 20 GB de memoria de video para un modelo así a 4 bits | unos 2,5 GB de RAM para el motor; el resto se lee del SSD |
-| Tarjeta gráfica | necesaria | no hace falta |
-| Velocidad medida | depende de la tarjeta | de 1,2 a 4 tokens por segundo |
-
-- La columna de la tarjeta gráfica es orientativa: no la medimos. La de Quetzal se midió en un Ryzen 3 7320U (4 núcleos, 7,2 GB de RAM).
-- **La velocidad de Quetzal no depende de la tarjeta gráfica**, sino del procesador, del SSD y de la RAM libre. No es constante: baja con otros programas abiertos y con contextos largos, que llegan a 32 768 tokens.
-
-**Qué se gana con más RAM.** Lo que cabe en RAM ya no se lee del SSD en cada token:
+**Medido** en un Ryzen 3 7320U (4 núcleos, 7,2 GB de RAM, sin tarjeta gráfica propia):
 
 | RAM que se da al motor | Tiempo por token | Tokens por segundo |
 |---|---|---|
 | 1,6 GB | 0,50 a 0,54 s | cerca de 2 |
 | 2,3 GB | 0,26 s | cerca de 4 |
 
-Con 0,7 GB más escribió el doble de rápido (mismo equipo, medido con una versión anterior del motor). Quetzal reparte la RAM solo: en un equipo de 16 GB daría unos 10 GB al motor. Ahí esperamos menos lecturas del SSD, pero **todavía no lo hemos medido**, y la mejora no crece sin fin: el cálculo del procesador pone el límite.
+La velocidad baja con otros programas abiertos y con contextos largos, que llegan a 32 768 tokens.
+
+**Lo que da la teoría en otros equipos.** Cada token necesita leer unos 2,3 GB de pesos, así que el límite lo pone el ancho de banda de la memoria donde están:
+
+| Dónde están los pesos | Ancho de banda | Límite teórico |
+|---|---|---|
+| RAM del equipo medido | 25 GB/s | 10 tokens por segundo (hoy alcanza 4) |
+| Tarjeta de 288 GB/s | 288 GB/s | 124 tokens por segundo |
+| Tarjeta de 448 GB/s | 448 GB/s | 193 tokens por segundo |
+
+Las filas de tarjeta son cálculo, no medida, y suponen el modelo entero en la tarjeta (de 20 a 24 GB de video). **Esta versión escribe sólo con el procesador.** El uso de tarjetas con memoria propia está en desarrollo para la siguiente: el motor medirá la tarjeta en cada equipo, le dará los expertos y la usará sólo si escribe más rápido.
 
 Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se midió, qué no entró y los límites.
 
@@ -176,6 +176,10 @@ powershell -ExecutionPolicy Bypass -File pruebas\prueba_perfil_equipo.ps1
 - `prueba_sello`: el cifrado con los vectores de los RFC 8439 y 5869, y el sello.
 - `prueba_perfil_equipo.ps1`: lo que mide `perfil_equipo.hpp`, comparado con lo que dice Windows.
 - `pruebas\sello\probar_sello_interfaz.ps1 -Exe build\quetzal_web.exe`: la interfaz con un motor falso. Comprueba que cifra, que aparta lo de otro equipo y que `--ram auto` funciona.
+
+## Proyecto hermano
+
+Quetzal se desarrolla junto a AetherSymplecta y NEXGEN-HYPERION, trabajados con Gemini. Los dos proyectos se revisan entre sí. De ese intercambio salieron una auditoría del código de este motor, la copia de partida del modelo y varias de las ideas de la siguiente versión: cadena de capas en la tarjeta, varios tokens por pasada y pesos en la retícula E8.
 
 ## Licencia
 

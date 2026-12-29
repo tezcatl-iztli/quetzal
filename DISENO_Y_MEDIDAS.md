@@ -52,8 +52,17 @@ La versión de Linux se probó sólo en WSL con 4 GB de RAM y fue más lenta: 1,
 
 | idea | resultado |
 |---|---|
-| Usar la gráfica integrada (Radeon 610M) para los productos | exacta, pero de 5 a 10 veces más lenta que el procesador |
+| Usar la gráfica integrada (Radeon 610M) para los productos | exacta, pero de 5 a 10 veces más lenta: comparte la RAM con el procesador. No vale para tarjetas con memoria propia, que son de 11 a 29 veces más anchas (teoría) |
 | Más bits en la atención lineal | bajaba la KL, pero subía el tiempo: quedó el reparto de 5 y 4 bits |
+
+## En desarrollo para la siguiente versión
+
+- **Tarjeta de video con memoria propia.** El motor reparte los expertos entre la tarjeta y el procesador, compara tokens con y sin ella, y la apaga si no gana. Funciona en pruebas; falta medirlo en una tarjeta con memoria propia.
+- **Varios tokens por pasada**, con la cabeza de predicción del modelo original.
+- **Varias calidades de pesos**, según la memoria del equipo.
+- **Mismas salidas bit a bit en Windows y Linux.**
+
+Parte de estas ideas viene del proyecto hermano, AetherSymplecta y NEXGEN-HYPERION, trabajado con Gemini.
 
 ## Modo agente y sus límites
 
