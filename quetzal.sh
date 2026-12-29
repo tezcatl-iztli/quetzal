@@ -9,6 +9,7 @@
 #   sh quetzal.sh              sólo el chat
 #   sh quetzal.sh --agente     además, el modo agente (docs/117): los comandos corren en una caja, sin red, y cada uno pide permiso;
 #                              para escribir en tu carpeta personal tienen que decir dónde, y se puede deshacer
+#   sh quetzal.sh --dinamico   si la RAM alcanza, los pesos con más calidad; y el motor toma y devuelve RAM en marcha
 cd "$(dirname "$0")" || exit 1
 [ -x build/quetzal_web ] && [ -x build/qwen4 ] || sh compilar.sh || exit 1
 
@@ -43,7 +44,16 @@ if [ "$quedan" -gt 0 ]; then
   done || exit 1
   echo "pesos completos y comprobados (CRC32C)"
 fi
-if [ "$1" = --agente ]; then shift; set -- --confinar si --transacciones si --monitor si --fuera si --salida resumida "$@"; fi
+A=; D=
+while :; do
+  case "$1" in
+    --agente) A=1; shift ;;
+    --dinamico) D=1; shift ;;
+    *) break ;;
+  esac
+done
+[ -z "$A" ] || set -- --confinar si --transacciones si --monitor si --fuera si --salida resumida "$@"
+[ -z "$D" ] || set -- --calidad auto --ram-elastica si "$@"
 # las mismas piezas del chat que en Windows (quetzal.ps1)
 exec build/quetzal_web --puerto 7373 --motor 7374 --motor-exe build/qwen4 --catalogo modelos/catalogo_escalon.json \
     --web web/quetzal_escalon.html --guia web/quetzal_guia.md \

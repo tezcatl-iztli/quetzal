@@ -10,7 +10,9 @@
 # --sello si: lo del usuario se cifra con una llave atada a este equipo; si la carpeta se copia a otro equipo,
 #   lo de allá se aparta a quetzal_datos\de_otro_equipo_<fecha> (sin borrar) y empieza como nueva.
 # El catálogo trae "--ram auto": la interfaz mide la RAM, la CPU y la tarjeta de video y elige RAM, contexto e hilos.
-param([string]$Pesos = '', [int]$Puerto = 7373, [int]$PuertoMotor = 7374, [switch]$SinDescargar)
+# Con -Dinamico: --calidad auto (si la RAM alcanza, los pesos con más calidad; mismos archivos, otro índice) y --ram-elastica si
+#   (el motor toma la RAM que sobra y la devuelve cuando otro programa la necesita). Sin él, todo queda como siempre.
+param([string]$Pesos = '', [int]$Puerto = 7373, [int]$PuertoMotor = 7374, [switch]$SinDescargar, [switch]$Dinamico)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Test-Url([string]$u) { try { Invoke-WebRequest $u -UseBasicParsing -TimeoutSec 3 | Out-Null; return $true } catch { return $false } }
@@ -43,6 +45,7 @@ Write-Host "Pesos de Qwen4: $Pesos"
 
 $url = "http://127.0.0.1:$Puerto/"
 $piezas = "--sello si --dudas si --creativa 0.7 --rag lineas --salida resumida --efectos si --confinar si --transacciones si --monitor si --reloj si --fuera si --aislar si --herramientas 2 --libertad si --subtareas si --aparcar si --parches no --reloj-respuesta si --conectores si --veto si --repetidas otra --catalogo $catalogo --web web\quetzal_escalon.html --guia web\quetzal_guia.md"
+if ($Dinamico) { $piezas += ' --calidad auto --ram-elastica si' }
 if (-not (Test-Url ($url + 'api/estado'))) {
     $agente = Join-Path $PSScriptRoot 'build\agente.exe'
     if (Test-Path $agente) {

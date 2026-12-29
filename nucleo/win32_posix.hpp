@@ -79,7 +79,7 @@ constexpr DWORD FILE_SHARE_READ = 1, FILE_SHARE_WRITE = 2;
 constexpr DWORD CREATE_NEW = 1, CREATE_ALWAYS = 2, OPEN_EXISTING = 3;
 constexpr DWORD FILE_ATTRIBUTE_NORMAL = 0x80, FILE_FLAG_NO_BUFFERING = 0x20000000u, FILE_FLAG_RANDOM_ACCESS = 0x10000000u,
                 FILE_FLAG_OVERLAPPED = 0x40000000u;
-constexpr DWORD MEM_COMMIT = 0x1000, MEM_RESERVE = 0x2000, MEM_RELEASE = 0x8000, PAGE_READWRITE = 0x04, PAGE_READONLY = 0x02, FILE_MAP_READ = 4;
+constexpr DWORD MEM_COMMIT = 0x1000, MEM_RESERVE = 0x2000, MEM_DECOMMIT = 0x4000, MEM_RELEASE = 0x8000, PAGE_READWRITE = 0x04, PAGE_READONLY = 0x02, FILE_MAP_READ = 4;
 constexpr DWORD MOVEFILE_REPLACE_EXISTING = 1;
 constexpr DWORD ERROR_SUCCESS = 0, ERROR_FILE_NOT_FOUND = 2, ERROR_ACCESS_DENIED = 5, ERROR_INVALID_HANDLE = 6, ERROR_HANDLE_EOF = 38,
                 ERROR_FILE_EXISTS = 80, ERROR_INVALID_PARAMETER = 87, ERROR_IO_PENDING = 997;
@@ -363,16 +363,22 @@ inline BOOL GetVolumePathNameA(const char* ruta, char* v, DWORD n) {
 inline BOOL MoveFileExA(const char* de, const char* a, DWORD) { return ::rename(de, a) == 0; }
 
 // ---------------------------------------------------------------- memoria
-inline void* VirtualAlloc(void*, SIZE_T n, DWORD, DWORD) {
+// docs/123: con una dirección y sólo MEM_COMMIT, esas páginas ya están reservadas (se llenan al tocarlas)
+inline void* VirtualAlloc(void* en, SIZE_T n, DWORD que, DWORD) {
     if (!n) return nullptr;
-    void* p = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (en && que == MEM_COMMIT) return en;
+    void* p = ::mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | (que == MEM_RESERVE ? MAP_NORESERVE : 0), -1, 0);
     if (p == MAP_FAILED) return nullptr;
     std::lock_guard<std::mutex> g(ng::w32::m_tam());
     ng::w32::tamanos()[p] = n;
     return p;
 }
-inline BOOL VirtualFree(void* p, SIZE_T, DWORD) {
+inline BOOL VirtualFree(void* p, SIZE_T n, DWORD que) {
     if (!p) return FALSE;
+    if (que == MEM_DECOMMIT) {  // docs/123: devuelve las páginas y conserva las direcciones
+        ::munlock(p, n);
+        return ::madvise(p, n, MADV_DONTNEED) == 0;
+    }
     std::lock_guard<std::mutex> g(ng::w32::m_tam());
     auto it = ng::w32::tamanos().find(p);
     if (it == ng::w32::tamanos().end()) return FALSE;
@@ -396,13 +402,17 @@ inline BOOL SetProcessWorkingSetSize(HANDLE, SIZE_T, SIZE_T) { return TRUE; }  /
 inline BOOL GlobalMemoryStatusEx(MEMORYSTATUSEX* m) {
     std::ifstream f("/proc/meminfo");
     bool t = false, a = false;
+    uint64_t inter = 0, inter_libre = 0;  // docs/123: con el intercambio, lo pedido por todos esté en RAM o en disco
     for (std::string l; std::getline(f, l);) {  // línea a línea: las de HugePages_* no llevan unidad
         char k[64] = {};
         unsigned long long v = 0;
         if (std::sscanf(l.c_str(), "%63s %llu", k, &v) != 2) continue;
         if (!std::strcmp(k, "MemTotal:")) m->ullTotalPhys = v * 1024, t = true;
         if (!std::strcmp(k, "MemAvailable:")) m->ullAvailPhys = v * 1024, a = true;
+        if (!std::strcmp(k, "SwapTotal:")) inter = v * 1024;
+        if (!std::strcmp(k, "SwapFree:")) inter_libre = v * 1024;
     }
+    m->ullTotalPageFile = m->ullTotalPhys + inter, m->ullAvailPageFile = m->ullAvailPhys + inter_libre;
     if (t && m->ullTotalPhys) m->dwMemoryLoad = static_cast<DWORD>(100 - 100 * m->ullAvailPhys / m->ullTotalPhys);
     return t && a;
 }

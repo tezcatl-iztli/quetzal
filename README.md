@@ -76,6 +76,8 @@ powershell -ExecutionPolicy Bypass -File quetzal.ps1
 
 Para volver a abrirlo otro día, repite el mismo comando: ya no descarga nada.
 
+**Que se acople a tu equipo** (opcional): añade `-Dinamico` al comando (en Linux, `--dinamico`). Si la RAM alcanza, usa los pesos con más calidad. Además, toma la RAM que sobra y la devuelve cuando otro programa la necesita. Más en «Se ajusta a cada equipo».
+
 La primera vez prepara lo que falte, en este orden:
 1. **El compilador.** Si no hay g++, en Windows descarga [WinLibs](https://winlibs.com/) (GCC con UCRT), comprueba su SHA-256 y lo deja en `compilador\`, sin instalar nada en el sistema. En Linux lo instala con el gestor de paquetes, que pide tu contraseña.
 2. **La compilación**, en `build\`.
@@ -108,6 +110,7 @@ Se descargan solos de [Hugging Face](https://huggingface.co/tezcatl-iztli/Quetza
 | archivo | qué es |
 |---|---|
 | `qwen4_lloyd_qkvqv5_z5.ngc` | índice: dónde está cada tensor y qué va en RAM |
+| `qwen4_lloyd_lineal8.ngc` | el índice de más calidad: la atención lineal, a 8 bits |
 | `denso_int8.nexllm` | atención, normas, embebido (int8 en grupos de 64) |
 | `ngramas.nexllm` | tabla de n-gramas |
 | `expertos_q4_lloyd.q4e` | 40 capas × 256 expertos, 4 bits con niveles Lloyd–Max |
@@ -158,6 +161,11 @@ Al arrancar, la interfaz mide el equipo (`nucleo/perfil_equipo.hpp`): procesador
 | contexto | 32 768 tokens con 6 GB de RAM o más; 16 384 con 4 GB o más; 8 192 si no |
 | hilos | uno por núcleo de rendimiento (el motor los cuenta; `NG_HILOS` los fija a mano) |
 
+Con `-Dinamico` hay dos ajustes más:
+
+- **Calidad.** Desde 3 000 MB de RAM fija (equipos de unos 10 GB o más), la atención lineal va a 8 bits. La KL baja de 0,0825 a 0,0738 y el tiempo es 1,03 veces el normal, medido con 3 000 MB. Son los mismos archivos con otro índice de 327 KB.
+- **RAM en marcha.** La caché de expertos crece con la RAM libre y se encoge si queda menos del 6 %. Las respuestas son las mismas; sólo cambia cuánto se lee del disco. Está probado en Windows con 7,2 GB; falta medirlo en equipos con más RAM.
+
 **Los hilos no cambian las salidas.** Las sumas se parten siempre en los mismos 4 trozos, así que con 1, 2, 3, 4, 6, 8 o 16 hilos salen los mismos bits.
 
 Si el equipo no puede correr el modelo, la página dice por qué y el motor no arranca. Pasa, por ejemplo, sin AVX2, con Windows de 32 bits (un proceso de 32 bits sólo tiene 2 GB de direcciones) o con poca RAM.
@@ -185,7 +193,10 @@ g++ '-std=c++20' -O2 -static pruebas\prueba_sello.cpp -o build\prueba_sello.exe 
 powershell -ExecutionPolicy Bypass -File pruebas\prueba_perfil_equipo.ps1
 ```
 
-- `prueba_plan_equipo`: el plan con 15 equipos simulados.
+- `prueba_plan_equipo`: el plan con equipos simulados.
+- `prueba_ram_elastica.cpp`: cuándo crece y cuándo suelta la caché, y que nunca confunde un experto con otro.
+- `probar_calidad_interfaz.ps1 -Exe build\quetzal_web.exe`: qué pesos elige según la RAM, con un motor falso.
+- `ram_elastica_servidor.ps1`: la RAM en marcha con el modelo real y otro programa pidiendo memoria.
 - `prueba_sello`: el cifrado con los vectores de los RFC 8439 y 5869, y el sello.
 - `prueba_perfil_equipo.ps1`: lo que mide `perfil_equipo.hpp`, comparado con lo que dice Windows.
 - `pruebas\sello\probar_sello_interfaz.ps1 -Exe build\quetzal_web.exe`: la interfaz con un motor falso. Comprueba que cifra, que aparta lo de otro equipo y que `--ram auto` funciona.

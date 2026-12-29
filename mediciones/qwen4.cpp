@@ -69,6 +69,7 @@
 #include "../piezas/llamadas.hpp"  // docs/96 (C3): llamadas a conectores bien formadas desde el primer token
 #include "../piezas/gpu_flotante.hpp"  // docs/97: GPU opcional en la lectura del mensaje (--gpu si)
 #include "../piezas/expertos_video.hpp"  // docs/120: los expertos repartidos con la tarjeta de video al escribir (--gpu-expertos)
+#include "../piezas/ram_elastica.hpp"  // docs/123: la caché de expertos crece y se encoge con la RAM libre (--ram-elastica)
 #include "../piezas/borrador_mtp.hpp"  // docs/122: varios tokens por pasada con la cabeza MTP del modelo (--mtp)
 #include "../piezas/bucles.hpp"  // docs/106 (A4): --bucles cortar (motor 107: los números con separadores no son bucles)
 #include "../piezas/alfabeto.hpp"  // docs/106 §15 (motor 109): --alfabeto contexto, sin saltos a escrituras que no salen en el contexto
@@ -3554,6 +3555,9 @@ struct OpcVel {
     // una pasada. El texto es el mismo; sólo cambia el tiempo. Apagada por defecto. --mtp-siempre: sin medir si sale a cuenta
     std::string mtp;
     bool mtp_siempre = false;
+    // docs/123: --ram-elastica: la caché de expertos crece con la RAM libre y la devuelve cuando otro programa la necesita. No
+    // cambia ningún bit. Apagada por defecto. 2 = --ram-vaiven: tamaños al azar en cada pasada (para comprobar los bits)
+    int elastica = 0;
     std::string volcar_mtp;    // docs/122: --volcar-mtp archivo: por pasada, T, sus ids y las 4 corrientes finales (T × 8192 floats)
     std::string gpu_expertos;  // docs/120: --gpu-expertos no | auto[:MB] | probar:MB | forzar[:MB]
     bool gpu = false;  // docs/97: --gpu si (servidor): la GPU en la lectura del mensaje, comprobada; apagada por defecto
@@ -3979,6 +3983,15 @@ static GpuMotor g_gpu;
 // docs/120: expertos en la tarjeta de video. «auto»: con memoria propia, se mide y sólo se queda si gana; «probar:MB»: lo mismo
 // con memoria compartida; «forzar[:MB]»: siempre (para comprobar la cuenta).
 static ng::piezas::ExpertosVideo g_video;
+// docs/123: RAM elástica (lo que enseña /api/estado y lo que hace el servidor en reposo)
+struct Elastica {
+    ng::piezas::RamElastica R;
+    int C = 0;
+    long subidas = 0, bajadas = 0;
+    double libre_mb = 0, otros_mb = -1, t = -1e18, s_peor = 0;
+    std::function<void()> paso;  // mide y, si toca, cambia el tamaño; vacía si está apagada
+};
+static Elastica g_ela;
 static void encender_video(qwen4::Modelo& Q, const std::string& modo) {
     if (modo.empty() || modo == "no") return;
     if (Q.bits_expertos != 4 || !Q.fuente_empaquetada) { std::printf("--gpu-expertos: sólo con los expertos de 4 bits; sigue el procesador\n"); return; }
@@ -4460,6 +4473,13 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
         std::fflush(stdout);
     }
     for (;;) {
+        if (g_ela.paso) {  // docs/123: en reposo también se devuelve la RAM que otro programa necesite
+            fd_set fs;
+            FD_ZERO(&fs);
+            FD_SET(L, &fs);
+            timeval tv{1, 0};
+            if (select(static_cast<int>(L) + 1, &fs, nullptr, nullptr, &tv) <= 0) { g_ela.paso(); continue; }
+        }
         SOCKET c = accept(L, nullptr, nullptr);
         if (c == INVALID_SOCKET) continue;
 #ifdef _WIN32
@@ -4495,6 +4515,12 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                 std::string m = g_video.motivo;
                 std::replace_if(m.begin(), m.end(), [](unsigned char c) { return c == '"' || c == '\\' || c < 32; }, ' ');
                 sb.pop_back(), sb += ",\"expertos_tarjeta\":{\"estado\":\"" + m + "\",\"hechos\":" + std::to_string(g_video.en_tarjeta) + "}}";
+            }
+            if (g_ela.paso) {  // docs/123
+                char be[300];
+                std::snprintf(be, sizeof be, ",\"ram_elastica\":{\"expertos_por_capa\":%d,\"mb\":%.0f,\"libre_mb\":%.0f,\"otros_mb\":%.0f,\"suelo_mb\":%.0f,\"subidas\":%ld,\"bajadas\":%ld,\"peor_ms\":%.1f}}", g_ela.C,
+                              g_ela.C * g_ela.R.p_mb, g_ela.libre_mb, g_ela.otros_mb, g_ela.R.suelo_mb, g_ela.subidas, g_ela.bajadas, g_ela.s_peor * 1e3);
+                sb.pop_back(), sb += be;
             }
             if (!huella_arranque.empty()) sb.pop_back(), sb += ",\"huella_arranque\":\"" + huella_arranque + "\"}";  // docs/106 (A3)
             if (mtp) {  // docs/122
@@ -5399,6 +5425,19 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     uint8_t* buf = nullptr;  // alineado a 4096 (lo exige NO_BUFFERING)
     uint8_t* huecos = nullptr;
     if (op.cache > 0 && op.cache < 8) { std::printf("--cache: 0 o al menos 8 (un tramo de expertos no puede echarse a sí mismo)\n"); return 1; }
+    // docs/123: con la caché elástica se reservan direcciones para los 256 expertos de cada capa y sólo se ocupan los huecos
+    // que haya. C_tope = huecos reservados por capa (el paso de una capa a la siguiente); cachec[l].C = los que hay ahora
+    if (op.elastica == 1 && op.cache > 8) {  // se empieza con lo que quepa ahora: lo demás se toma después
+        MEMORYSTATUSEX ms{};
+        ms.dwLength = sizeof ms;
+        const double p = qwen4::CAPAS * (R / 1048576.0);
+        if (GlobalMemoryStatusEx(&ms)) {
+            g_ela.R.preparar(ms.ullTotalPhys / 1048576.0, p, 8, qwen4::EXPERTOS);
+            const double sobra = ms.ullAvailPhys / 1048576.0 - g_ela.R.techo_mb - static_cast<double>(op.residente_mb);
+            op.cache = std::clamp(static_cast<int>(std::floor(sobra / p)), 8, op.cache);
+        }
+    }
+    const int C_tope = op.elastica && op.cache > 0 ? qwen4::EXPERTOS : op.cache;
     std::vector<ng::CacheExpertos> cachec(qwen4::CAPAS);
     for (auto& c : cachec) c.iniciar(op.cache, qwen4::EXPERTOS, op.cache_lru ? ng::CacheExpertos::Politica::lru : ng::CacheExpertos::Politica::lfu, op.cache_h);
     if (op.sesgo_cache > 0 && op.cache > 0) {  // docs/36 §2: la caché real decide el sesgo de la elección
@@ -5419,7 +5458,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     // E/S solapada (docs/27): los archivos de expertos se abren con FILE_FLAG_OVERLAPPED; una lectura suelta espera a su
     // evento; al anunciar una capa se piden a la vez todos los que faltan, cada uno con su evento, directos a su hueco
     // (docs/28: hasta dos capas con lecturas en vuelo, la que se calcula y la predicha: 3·C peticiones)
-    std::vector<HANDLE> eventos(static_cast<size_t>(3 * std::max(1, op.cache)) + 1);
+    std::vector<HANDLE> eventos(static_cast<size_t>(3 * std::max(1, op.elastica ? 64 : op.cache)) + 1);
     for (auto& ev : eventos) ev = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     auto leer_en = [&eventos](HANDLE h, uint64_t p, uint8_t* d, DWORD bytes) {
         OVERLAPPED o{};
@@ -5435,7 +5474,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     // devuelve false y la pasada se corta (la caché ya da ese experto por presente).
     struct Peticion { HANDLE h = nullptr; OVERLAPPED o{}; bool viva = false; size_t hueco = 0; };
     std::vector<Peticion> peticiones(eventos.size() - 1);
-    std::vector<int> pet_hueco(static_cast<size_t>(qwen4::CAPAS) * std::max(1, op.cache), -1);
+    std::vector<int> pet_hueco(static_cast<size_t>(qwen4::CAPAS) * std::max(1, C_tope), -1);
     bool es_error = false;
     // docs/28 §2: huecos llenados por predicción y aún no pedidos de verdad; cuentas
     std::vector<char> pred_traido(pet_hueco.size(), 0);
@@ -5478,7 +5517,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     // lectura solapada del experto e de la capa l a su hueco v (lo que hubiera en vuelo hacia ese hueco, antes, se espera).
     // Aquí, en el ámbito de la función: los ganchos del motor la usan después del bloque que los crea.
     auto pedir = [&](int l, int v, int e) {
-        const size_t g = static_cast<size_t>(l) * op.cache + v;
+        const size_t g = static_cast<size_t>(l) * C_tope + v;
         esperar_hueco(g);
         const int k = libre();
         Peticion& q = peticiones[static_cast<size_t>(k)];
@@ -5546,6 +5585,103 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         s_es += ahora() - a;
         return fl.mal ? nullptr : fl.mem + static_cast<size_t>(s) * R;
     };
+    // docs/123: huecos a…b−1 de la capa l: ocupar (y fijar) o devolver al sistema
+    auto ocupar = [&](int a, int b) {  // en todas las capas
+        const size_t n = static_cast<size_t>(b - a) * R;
+        for (int l = 0; l < qwen4::CAPAS; ++l)
+            if (!VirtualAlloc(huecos + (static_cast<size_t>(l) * C_tope + a) * R, n, MEM_COMMIT, PAGE_READWRITE)) {
+                while (l-- > 0) VirtualFree(huecos + (static_cast<size_t>(l) * C_tope + a) * R, n, MEM_DECOMMIT);
+                return false;
+            }
+        if (op.fijar && op.fijar_cache) {
+            SIZE_T mn = 0, mx = 0;
+            HANDLE hp = GetCurrentProcess();
+            if (GetProcessWorkingSetSize(hp, &mn, &mx)) SetProcessWorkingSetSize(hp, mn + qwen4::CAPAS * n, mx + qwen4::CAPAS * n);
+            for (int l = 0; l < qwen4::CAPAS; ++l) {
+                uint8_t* p = huecos + (static_cast<size_t>(l) * C_tope + a) * R;
+                for (size_t o = 0; o < n; o += 4096) p[o] = 0;
+                VirtualLock(p, n);
+            }
+        }
+        return true;
+    };
+    auto redimensionar = [&](int nuevo) {
+        const int C = cachec[0].C;
+        if (nuevo == C || nuevo < 8 || nuevo > C_tope) return;
+        const double a = ahora();
+        for (int e : pre_lista) pre_hueco[e] = -1;  // lo preparado en la pasada anterior ya se usó
+        pre_lista.clear(), pre_l = -1;
+        if (nuevo > C) {
+            if (!ocupar(C, nuevo)) return;  // el sistema no la da: se queda como está
+            for (auto& c : cachec) c.redimensionar(nuevo, op.cache_h);
+            ++g_ela.subidas;
+        } else {
+            const size_t n = static_cast<size_t>(C - nuevo) * R;
+            for (int l = 0; l < qwen4::CAPAS; ++l) {
+                const size_t g0 = static_cast<size_t>(l) * C_tope;
+                for (int v = 0; v < C; ++v) esperar_hueco(g0 + v);  // nada en vuelo hacia un hueco que se mueve o se va
+                std::vector<char> pt(pred_traido.begin() + static_cast<std::ptrdiff_t>(g0), pred_traido.begin() + static_cast<std::ptrdiff_t>(g0 + C));
+                for (const auto& [de, en] : cachec[l].redimensionar(nuevo, op.cache_h)) {
+                    std::memcpy(huecos + (g0 + en) * R, huecos + (g0 + de) * R, R);
+                    pred_traido[g0 + en] = pt[static_cast<size_t>(de)];
+                }
+                for (int v = nuevo; v < C; ++v) pred_traido[g0 + v] = 0;
+                VirtualFree(huecos + (g0 + nuevo) * R, n, MEM_DECOMMIT);
+            }
+            if (op.fijar && op.fijar_cache) {
+                SIZE_T mn = 0, mx = 0;
+                HANDLE hp = GetCurrentProcess();
+                if (GetProcessWorkingSetSize(hp, &mn, &mx) && mn > qwen4::CAPAS * n) SetProcessWorkingSetSize(hp, mn - qwen4::CAPAS * n, mx - qwen4::CAPAS * n);
+            }
+            ++g_ela.bajadas;
+        }
+        g_ela.C = nuevo;
+        if (Q.cabida_expertos > 0) Q.cabida_expertos = nuevo;
+        g_ela.s_peor = std::max(g_ela.s_peor, ahora() - a);
+    };
+    std::mt19937 az_ela(123);
+    if (op.elastica && op.cache > 0) {
+        MEMORYSTATUSEX m0{};
+        m0.dwLength = sizeof m0;
+        GlobalMemoryStatusEx(&m0);
+        g_ela.R.preparar(m0.ullTotalPhys / 1048576.0, qwen4::CAPAS * (R / 1048576.0), 8, qwen4::EXPERTOS);
+        if (const char* s = std::getenv("NG_ELASTICA_SUELO_MB")) {  // para ensayar la decisión en un equipo con poca RAM
+            const double d = g_ela.R.techo_mb - g_ela.R.suelo_mb;
+            g_ela.R.suelo_mb = std::atof(s), g_ela.R.techo_mb = g_ela.R.suelo_mb + d;
+        }
+        g_ela.C = op.cache;
+        g_ela.paso = [&] {
+            if (op.elastica == 2) { redimensionar(8 + static_cast<int>(az_ela() % 5)); return; }
+            const double t = ahora();
+            if (t - g_ela.t < 0.25) return;
+            g_ela.t = t;
+            MEMORYSTATUSEX ms{};
+            ms.dwLength = sizeof ms;
+            if (!GlobalMemoryStatusEx(&ms)) return;
+            g_ela.libre_mb = ms.ullAvailPhys / 1048576.0;
+            // lo denso que falta por cargar ya tiene dueño: no se crece con esa RAM (tampoco se suelta por ella)
+            const double pend = static_cast<double>(Q.residente_pendiente()) / 1048576.0;
+            const double l = g_ela.libre_mb < g_ela.R.suelo_mb ? g_ela.libre_mb : std::max(g_ela.R.suelo_mb, g_ela.libre_mb - pend);
+            // lo que tienen pedido los demás, en RAM o en disco: no baja porque el sistema los recorte
+            double otros = -1;
+#ifdef _WIN32
+            PROCESS_MEMORY_COUNTERS pm{};
+            pm.cb = sizeof pm;
+            if (K32GetProcessMemoryInfo(GetCurrentProcess(), &pm, sizeof pm))
+                otros = (static_cast<double>(ms.ullTotalPageFile) - static_cast<double>(ms.ullAvailPageFile) - static_cast<double>(pm.PagefileUsage)) / 1048576.0;
+#else
+            if (ms.ullTotalPageFile)
+                otros = (static_cast<double>(ms.ullTotalPageFile) - static_cast<double>(ms.ullAvailPageFile)) / 1048576.0 - cachec[0].C * g_ela.R.p_mb;
+#endif
+            g_ela.otros_mb = otros;
+            redimensionar(g_ela.R.decidir(cachec[0].C, l, t, otros));
+        };
+        Q.al_empezar = [] { g_ela.paso(); };
+        if (op.elastica == 2) std::printf("caché de expertos con tamaños al azar en cada pasada (--ram-vaiven)\n");
+        else
+            std::printf("RAM elástica (docs/123): caché de expertos desde %d por capa; crece si sobran %.0f MB libres y suelta si quedan menos de %.0f\n", op.cache, g_ela.R.techo_mb + 2 * g_ela.R.p_mb,
+                        g_ela.R.suelo_mb);
+    }
     if (!op.expertos.empty() || ngc) {
         buf = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8 * R, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
         q9::Cabecera c{};
@@ -5583,7 +5719,10 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
             if (c.magia != (bx == 4 ? q4e::MAGIA : q9::MAGIA) || static_cast<uint64_t>(c.registro) != R) { std::printf("archivo de expertos no válido\n"); return 1; }
             if (bx == 4) g_hay_niveles4 = q4e::leer_niveles(buf, g_niveles4);  // motor 119 (docs/110 §4)
         }
-        if (op.cache > 0) {
+        if (op.cache > 0 && op.elastica) {  // docs/123
+            huecos = static_cast<uint8_t*>(VirtualAlloc(nullptr, static_cast<size_t>(qwen4::CAPAS) * C_tope * R, MEM_RESERVE, PAGE_READWRITE));
+            if (!huecos || !ocupar(0, op.cache)) { std::printf("no hay memoria para la caché elástica: arranca sin --ram-elastica\n"); return 1; }
+        } else if (op.cache > 0) {
             const size_t bytes = static_cast<size_t>(qwen4::CAPAS) * op.cache * R;
             huecos = static_cast<uint8_t*>(VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
             if (!huecos) { std::printf("no hay memoria para la caché\n"); return 1; }
@@ -5662,7 +5801,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                 fallos += n_;
                 return true;
             }
-            const size_t g0 = static_cast<size_t>(l) * op.cache;
+            const size_t g0 = static_cast<size_t>(l) * C_tope;
             if (pre_l == l) {  // capa preparada al anunciarla: sólo esperar a las lecturas que sigan en curso
                 const double a = ahora();
                 bool ok = !es_error;
@@ -5734,7 +5873,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                     std::vector<int> puesto(qwen4::EXPERTOS, 1 << 20);
                     for (size_t j = 0; j < P.size(); ++j) puesto[P[j]] = static_cast<int>(j);
                     for (int e : u) {
-                        const bool falta = L.donde[e] < 0 || pred_traido[static_cast<size_t>(l) * op.cache + L.donde[e]];
+                        const bool falta = L.donde[e] < 0 || pred_traido[static_cast<size_t>(l) * C_tope + L.donde[e]];
                         ++med_todos[d], med_faltan[d] += falta;
                         for (int i = 0; i < 5; ++i)
                             if (puesto[e] < KS[i]) ++med_ac_todos[d][i], med_ac_faltan[d][i] += falta;
@@ -5744,9 +5883,9 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                 L.anunciar(u);
                 for (int e : pre_lista) pre_hueco[e] = -1;
                 pre_lista.clear(), pre_l = -1;
-                if (!op.es_paralela || u.empty() || static_cast<int>(u.size()) > op.cache) return;  // no caben todos: tramo a tramo
+                if (!op.es_paralela || u.empty() || static_cast<int>(u.size()) > L.C) return;  // no caben todos: tramo a tramo
                 const double a = ahora();
-                const size_t g0 = static_cast<size_t>(l) * op.cache;
+                const size_t g0 = static_cast<size_t>(l) * C_tope;
                 L.llamar(u[0]);  // la capa entera es UNA llamada: nadie de la capa echa a otro de la capa
                 for (int e : u) {
                     pre_lista.push_back(e);
@@ -5772,7 +5911,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         if (op.cache > 0 && op.es_paralela && op.primero_listos)
             Q.estado_experto = [&](int l, int e) -> int {
                 if (pre_l != l || pre_hueco[e] < 0) return -1;
-                return hueco_listo(static_cast<size_t>(l) * op.cache + pre_hueco[e]) ? 1 : 0;
+                return hueco_listo(static_cast<size_t>(l) * C_tope + pre_hueco[e]) ? 1 : 0;
             };
         // §2: predicción de las capas siguientes; con --predecir K, se traen los K primeros de la distancia elegida
         if (op.cache > 0 && (op.predecir_k > 0 || op.predecir_medir))
@@ -5782,7 +5921,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                 const double a = ahora();
                 auto& L = cachec[m];
                 L.llamar(lista[0]);  // los traídos ahora no se echan entre sí
-                const size_t g0 = static_cast<size_t>(m) * op.cache;
+                const size_t g0 = static_cast<size_t>(m) * C_tope;
                 const int k = std::min<int>(op.predecir_k, static_cast<int>(lista.size()));
                 for (int i = 0; i < k; ++i) {
                     const int e = lista[static_cast<size_t>(i)];
@@ -6135,7 +6274,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
             return 1;
         }
         if (!op.mtp.empty()) {  // docs/122
-            Q.cabida_expertos = op.cache;
+            Q.cabida_expertos = cachec[0].C;
             Q.en_cache = [&cachec](int l, int e) { return cachec[static_cast<size_t>(l)].donde[static_cast<size_t>(e)] >= 0; };
         }
         return servir_quetzal(Q, tk, op);
@@ -6225,7 +6364,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         std::string err;
         if (!B.abrir(op.mtp, &err)) { std::printf("--mtp: %s\n", err.c_str()); return 1; }
         Q.al_final = [&B](const std::vector<int>& v, const std::vector<float>& H) { B.anotar(v, H); };
-        Q.cabida_expertos = op.cache;
+        Q.cabida_expertos = cachec[0].C;
         Q.en_cache = [&cachec](int l, int e) { return cachec[static_cast<size_t>(l)].donde[static_cast<size_t>(e)] >= 0; };
         qwen4::Estado E;
         E.iniciar();
@@ -6909,6 +7048,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                         ms.ullAvailPhys / 1048576.0, ms.ullTotalPhys / 1048576.0);
     }
 #endif
+    if (op.elastica) std::printf("RAM elástica: %d expertos por capa al terminar, %ld subidas y %ld bajadas, la más lenta %.0f ms\n", g_ela.C, g_ela.subidas, g_ela.bajadas, g_ela.s_peor * 1e3);
     if (op.cache > 0) std::printf("caché: %llu aciertos, %llu fallos (%.1f %%, todo incluido)\n", static_cast<unsigned long long>(aciertos),
                                   static_cast<unsigned long long>(fallos), 100.0 * aciertos / std::max<uint64_t>(1, aciertos + fallos));
     if (lotes)
@@ -7279,6 +7419,8 @@ int main(int argc, char** argv) {
             else if (a == "--contar-uso" && i + 1 < argc) op.contar_uso = argv[++i];  // motor 118
             else if (a == "--mtp" && i + 1 < argc) op.mtp = argv[++i];  // docs/122
             else if (a == "--lm-entero") mayores_tabla_si = false;  // docs/122
+            else if (a == "--ram-elastica") op.elastica = 1;  // docs/123
+            else if (a == "--ram-vaiven") op.elastica = 2;
             else if (a == "--mtp-siempre") op.mtp_siempre = true;
             else if (a == "--volcar-mtp" && i + 1 < argc) op.volcar_mtp = argv[++i];  // docs/122
             else if (a == "--gpu-expertos" && i + 1 < argc) op.gpu_expertos = argv[++i];  // docs/120

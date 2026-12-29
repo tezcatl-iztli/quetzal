@@ -38,6 +38,19 @@ La referencia es una copia del modelo con los expertos a 8 bits, que está a 44 
 |---|---|---|
 | 4 bits de partida | 0,1356 | 86,52 % |
 | lo publicado | 0,0825 | 90,16 % |
+| con el índice de más calidad (`-Dinamico`, desde 3 000 MB para el motor) | 0,0738 | |
+
+El índice de más calidad lleva toda la atención lineal a 8 bits. Con 2 331 MB costaba 1,31 veces el tiempo, porque lo denso no cabía entero en RAM. Con 3 000 MB cabe y cuesta 1,03 veces.
+
+## RAM en marcha
+
+Con `-Dinamico`, la caché de expertos cambia de tamaño entre dos pasadas:
+
+- si queda libre menos del 6 % de la RAM, devuelve lo que falta;
+- si sobra, toma como mucho la mitad de lo que sobra;
+- después de devolver, sólo recupera lo que los demás programas hayan soltado de verdad. Se mira la memoria que tienen pedida, porque la «RAM libre» también sube cuando el sistema los manda a disco.
+
+Las salidas son idénticas bit a bit aunque el tamaño cambie en cada token. En el equipo medido, con el umbral bajado a 203 MB para tener margen y otro programa pidiendo 600 MB, pasó de 22 a 18 expertos por capa, y a 29 cuando terminó. Cada cambio tarda como mucho 0,33 s.
 
 ## Velocidad
 
@@ -62,7 +75,7 @@ La versión de Linux se probó sólo en WSL con 4 GB de RAM y fue más lenta: 1,
 
 - **Tarjeta de video con memoria propia.** El motor reparte los expertos entre la tarjeta y el procesador, compara tokens con y sin ella, y la apaga si no gana. Funciona en pruebas; falta medirlo en una tarjeta con memoria propia.
 - **Varios tokens por pasada**, con la cabeza de predicción del modelo original. El código ya está en el motor (`--mtp`), apagado. Acierta el 75,7 % de las veces y no cambia el texto. En el equipo medido, con 2,3 GB para el motor, el tiempo queda entre 0,89 y 1,14 veces la velocidad normal, porque manda el disco. Falta medirlo con más RAM y publicar el archivo de la cabeza.
-- **Varias calidades de pesos**, según la memoria del equipo.
+- **Medir en equipos con más RAM** la calidad y la RAM en marcha, y añadir una calidad mayor para los expertos.
 - **Mismas salidas bit a bit en Windows y Linux.**
 
 Parte de estas ideas viene del proyecto hermano, AetherSymplecta y NEXGEN-HYPERION, trabajado con Gemini.

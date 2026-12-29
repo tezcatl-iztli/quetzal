@@ -17,7 +17,20 @@
                         "sistema":  "web\\quetzal_sistema_escalon.txt",
                         "huella":  "2cc752eabcf33c69",
                         "liga":  "https://huggingface.co/tezcatl-iztli/Quetzal-Qwen4-35B-A3B-q4/resolve/main/",
+                        "calidades":  [
+                                          {
+                                              "nombre":  "alta",
+                                              "indice":  "modelos\\qwen4\\qwen4_lloyd_lineal8.ngc",
+                                              "ram_minima":  3000,
+                                              "huella":  "21f61d71215d25d1"
+                                          }
+                                      ],
                         "archivos":  [
+                                         {
+                                             "nombre":  "qwen4_lloyd_lineal8.ngc",
+                                             "bytes":  327680,
+                                             "crc32c":  "dd51ec29"
+                                         },
                                          {
                                              "nombre":  "qwen4_lloyd_qkvqv5_z5.ngc",
                                              "bytes":  327680,

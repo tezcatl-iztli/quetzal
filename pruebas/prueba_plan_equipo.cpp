@@ -140,6 +140,18 @@ int main() {
         auto L = planificar(P);
         comprobar(L.hilos == 1, "sin topología: 1 hilo");
     }
+    // 16. docs/123: la calidad de los pesos según la RAM fija
+    {
+        const std::vector<ng::plan::Calidad> v = {{"alta", "a.ngc", "", 8000}, {"máxima", "m.ngc", "", 18000}, {"mal escrita", "x.ngc", "", 0}};
+        auto si = [](const std::string&) { return true; };
+        auto sin_m = [](const std::string& s) { return s != "m.ngc"; };
+        comprobar(ng::plan::elegir_calidad(v, planificar(equipo("7,2 GB", 4, 4, 7.2)).ram_mb, si) == -1, "7,2 GB: la de siempre");
+        comprobar(ng::plan::elegir_calidad(v, planificar(equipo("12 GB", 4, 4, 12)).ram_mb, si) == -1, "12 GB: la de siempre");
+        comprobar(ng::plan::elegir_calidad(v, planificar(equipo("16 GB", 8, 8, 16)).ram_mb, si) == 0, "16 GB: alta");
+        comprobar(ng::plan::elegir_calidad(v, planificar(equipo("32 GB", 8, 8, 32)).ram_mb, si) == 1, "32 GB: máxima");
+        comprobar(ng::plan::elegir_calidad(v, planificar(equipo("32 GB", 8, 8, 32)).ram_mb, sin_m) == 0, "32 GB sin el archivo de la máxima: alta");
+        comprobar(ng::plan::elegir_calidad({}, 20000, si) == -1, "sin calidades en el catálogo: la de siempre");
+    }
     std::printf("plan del equipo: %d bien, %d mal\n", bien, mal);
     return mal ? 1 : 0;
 }

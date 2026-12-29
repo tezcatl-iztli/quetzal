@@ -13,9 +13,11 @@
 // La pasada nueva la anuncia el motor con la lista entera de expertos de la capa (`anunciar`); si no, empieza cuando el
 // primer experto pedido no es mayor que el de la llamada anterior (los tramos van en orden creciente, nucleo/qwen4.hpp).
 #pragma once
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 namespace ng {
@@ -98,6 +100,30 @@ struct CacheExpertos {
         donde[e] = v;
         if (usar_ya) usar(e);
         return v;
+    }
+    // docs/123: cambia el número de huecos entre dos pasadas (nadie usa ahora los bytes). Al encoger se quedan los de mayor
+    // puntuación; los que vivían en huecos que desaparecen pasan a otro: devuelve (de, a), y quien llama copia los bytes
+    // ANTES de soltar la memoria. El historial es por experto y no se pierde. h_fija: el h dado a mano (0: el del tamaño)
+    std::vector<std::pair<int, int>> redimensionar(int nuevo, double h_fija = 0) {
+        std::vector<std::pair<int, int>> mover;
+        if (nuevo < C) {
+            std::vector<int> v;  // los huecos ocupados, de mayor a menor puntuación (a igualdad, el de menor número)
+            for (int s = 0; s < C; ++s)
+                if (huecos[s].e >= 0) v.push_back(s);
+            std::vector<double> p(static_cast<size_t>(C), 0);
+            for (int s : v) p[static_cast<size_t>(s)] = puntuacion(huecos[s].e);
+            std::stable_sort(v.begin(), v.end(), [&](int a, int b) { return p[static_cast<size_t>(a)] > p[static_cast<size_t>(b)]; });
+            for (size_t i = static_cast<size_t>(nuevo); i < v.size(); ++i) donde[huecos[v[i]].e] = -1, huecos[v[i]] = Hueco{};
+            int a = 0;
+            for (int s = nuevo; s < C; ++s) {
+                if (huecos[s].e < 0) continue;
+                while (huecos[a].e >= 0) ++a;  // siempre hay: quedan como mucho `nuevo` expertos
+                huecos[a] = huecos[s], donde[huecos[a].e] = a, mover.push_back({s, a});
+            }
+        }
+        huecos.resize(static_cast<size_t>(nuevo));
+        C = nuevo, h = h_fija > 0 ? h_fija : h_por_defecto(nuevo);
+        return mover;
     }
 };
 

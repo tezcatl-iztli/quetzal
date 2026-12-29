@@ -139,6 +139,12 @@ struct Opc {
     // a la huella del equipo) y las pláticas, la memoria y las aprobaciones de conectores se guardan cifradas con ella.
     // Copiada a otro equipo, lo de allá se aparta (sin borrar) y la instalación empieza como nueva.
     bool sello = false;
+    // docs/120: --video si: si el equipo tiene tarjeta con memoria propia (plan_equipo.hpp) o se pide GPU en la página, el motor
+    // (≥134) reparte los expertos entre la tarjeta y el procesador, lo mide y se queda con lo más rápido
+    bool video = false;
+    // docs/123: --calidad auto: con «--ram auto», los pesos de más calidad del catálogo que quepan en la RAM de este equipo.
+    // --ram-elastica si: el motor (≥137) toma y devuelve RAM en marcha según lo que usen los demás programas (mismas respuestas)
+    bool calidad = false, elastica = false;
 };
 static Opc O;
 constexpr size_t CABEN_ENTEROS = 3000;   // bytes de archivos que van enteros en el mensaje (leer cuesta ≈ 0,28 s/token, F90)
@@ -1453,6 +1459,7 @@ struct ModeloCat {
     // docs/106 (A3): la huella de arranque que debe dar el motor con este modelo y estas opciones. Con ella, el motor
     // arranca con --huella-arranque y la página avisa si no coincide (otro motor, otro modelo, otras opciones o un parche).
     std::string huella_arranque;
+    std::vector<ng::plan::Calidad> calidades;  // docs/123
     int contexto = 8192;   // docs/102: --max-contexto del motor (campo «contexto» del catálogo; sin él, 8192 como antes)
     std::vector<ArchivoModelo> archivos;
 };
@@ -1510,6 +1517,14 @@ static void cargar_catalogo(const std::string& ruta) {
         M.id = cad(m["id"]), M.nombre = cad(m["nombre"]), M.carpeta = cad(m["carpeta"]), M.indice = cad(m["indice"]), M.tokenizador = cad(m["tokenizador"]);
         M.visual = cad(m["visual"]), M.opciones = cad(m["opciones"]), M.sistema = cad(m["sistema"]), M.parametros = cad(m["parametros"]), M.huella = cad(m["huella"]);
         M.liga = cad(m["liga"]), M.notas = cad(m["notas"]), M.respaldo = cad(m["opciones_respaldo"]), M.huella_arranque = cad(m["huella_arranque"]);
+        if (const Valor* c = m["calidades"]; c && c->es_lista())  // docs/123
+            for (const Valor& x : c->lista) {
+                ng::plan::Calidad q{cad(x["nombre"]), cad(x["indice"]), cad(x["huella"]), x["ram_minima"] ? static_cast<int>(x["ram_minima"]->natural(0)) : 0};
+#ifndef _WIN32
+                std::replace(q.indice.begin(), q.indice.end(), '\\', '/');
+#endif
+                if (!q.indice.empty()) M.calidades.push_back(std::move(q));
+            }
 #ifndef _WIN32
         // docs/116: los catálogos se escriben en Windows («modelos\\qwen4»); en Linux «\» sería parte del nombre
         for (std::string* r : {&M.carpeta, &M.indice, &M.tokenizador, &M.visual, &M.sistema}) std::replace(r->begin(), r->end(), '\\', '/');
@@ -1777,8 +1792,11 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     }
     std::error_code ec;
     int contexto = M.contexto;
+    bool hay_video = gpu_pedida;  // docs/120
+    std::string indice = M.indice;
     if (const size_t k = opts.find("--ram auto"); k != std::string::npos) {  // docs/114: RAM y contexto según el equipo (nucleo/plan_equipo.hpp)
-        const auto Pe = ng::perfil::leer(ruta_u8(fs::absolute(fs::path(ancho(M.carpeta)), ec)));
+        auto Pe = ng::perfil::leer(ruta_u8(fs::absolute(fs::path(ancho(M.carpeta)), ec)));
+        if (const char* s = std::getenv("NG_ENSAYO_RAM_MB")) Pe.ram_total = static_cast<uint64_t>(std::max(0.0, std::atof(s))) << 20;  // docs/123: ensayar el plan de otro equipo
         const auto L = ng::plan::planificar(Pe, {}, true);
         if (!L.corre) {
             std::string m;
@@ -1789,16 +1807,29 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
         }
         opts.replace(k, 10, "--ram " + std::to_string(L.ram_mb));
         contexto = std::min(contexto, L.contexto);
+        hay_video = hay_video || L.probar_video;
         std::printf("[equipo: %d núcleos de rendimiento, %s de RAM → --ram %d, contexto %d (los hilos los elige el motor ≥131)]\n", L.hilos,
                     ng::perfil::gb(Pe.ram_total).c_str(), L.ram_mb, contexto);
         for (const auto& a : L.avisos) std::printf("[equipo: %s]\n", a.c_str());
+        if (O.calidad && M.huella_arranque.empty()) {  // docs/123 (la huella de arranque del catálogo es la del índice de siempre)
+            const int q = ng::plan::elegir_calidad(M.calidades, L.ram_mb, [&](const std::string& i) { return fs::exists(fs::path(ancho(i)), ec); });
+            if (q >= 0) {
+                indice = M.calidades[static_cast<size_t>(q)].indice;
+                std::printf("[pesos de calidad «%s»: caben en %d MB]\n", M.calidades[static_cast<size_t>(q)].nombre.c_str(), L.ram_mb);
+            }
+        }
     }
-    std::string args = "servidor \"" + M.indice + "\" \"" + M.tokenizador + "\" " + opts + " --puerto " + std::to_string(O.motor) + " --max-contexto " + std::to_string(contexto);
+    if (O.elastica && opts.find("--ram-elastica") == std::string::npos) opts += " --ram-elastica";  // docs/123
+    std::string args = "servidor \"" + indice + "\" \"" + M.tokenizador + "\" " + opts + " --puerto " + std::to_string(O.motor) + " --max-contexto " + std::to_string(contexto);
     if (!M.visual.empty() && fs::exists(fs::path(ancho(M.visual)), ec)) args += " --visual \"" + M.visual + "\"";
     if (!M.sistema.empty()) args += " --sistema \"" + M.sistema + "\"";
     if (O.aparcar) args += " --aparcar \"" + ruta_u8(fs::absolute(fs::path(O.datos) / "aparcado", ec)) + "\"";  // docs/89
     if (O.sin_parches) args += " --sin-parches";  // docs/89 §6
     if (gpu_pedida) args += " --gpu si";           // docs/97: el interruptor de la página (el motor decide si puede)
+    if (O.video && hay_video && opts.find("--gpu-expertos") == std::string::npos) {  // docs/120: el motor mide y decide
+        args += " --gpu-expertos auto";
+        std::printf("[tarjeta de video: el motor la mide y reparte con ella los expertos si gana]\n");
+    }
     if (!M.huella_arranque.empty()) args += " --huella-arranque";  // docs/106 (A3)
     // docs/93: con --reloj-respuesta el motor mide la claridad de cada palabra (metacognición de docs/71; no cambia ningún token)
     if (O.reloj_respuesta) {
@@ -4714,6 +4745,9 @@ int main(int argc, char** argv) {
         else if (a == "--cifras") O.cifras = std::string(argv[i + 1]) == "si";               // docs/106 (A6)
         else if (a == "--creativa") O.creativa = std::clamp(std::atof(argv[i + 1]), 0.0, 1.5);  // docs/106 §16
         else if (a == "--sello") O.sello = std::string(argv[i + 1]) == "si";                    // docs/114
+        else if (a == "--video") O.video = std::string(argv[i + 1]) == "si";                    // docs/120
+        else if (a == "--calidad") O.calidad = std::string(argv[i + 1]) == "auto";              // docs/123
+        else if (a == "--ram-elastica") O.elastica = std::string(argv[i + 1]) == "si";          // docs/123
         else { std::printf("opción desconocida: %s\n", a.c_str()); return 2; }
     }
     if (O.libertad) {  // docs/83: sin la caja (contenedor) no hay libertad: falla cerrado al arrancar

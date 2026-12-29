@@ -539,6 +539,7 @@ public:
     // docs/122: al acabar una pasada, sus tokens y las 4 corrientes tras la última capa (T × 8192), antes de la mezcla final
     // (es la entrada de la cabeza MTP). Sólo se mira.
     std::function<void(const std::vector<int>&, const std::vector<float>&)> al_final;
+    std::function<void()> al_empezar;  // docs/123: antes de cada pasada, sin nada de los expertos en uso (la caché puede cambiar de tamaño)
     struct Gradientes {
         std::vector<float> inicio, ngramas;            // DH: el estado inicial (la incrustación) y tras los n-gramas
         std::vector<std::vector<float>> mezcla, moe;   // [capa] DH: tras inyectar la mezcla y tras inyectar el MoE
@@ -874,6 +875,8 @@ public:
     }
     // calentar al cargar (docs/26): en cuanto hay una pasada grabada (el prompt), cargar y fijar lo residente YA, en vez
     // de al empezar el primer token generado. Mismos bytes y mismas piezas: mismo resultado bit a bit.
+    // docs/123: lo denso fijo que aún no se ha cargado (se carga al acabar la primera pasada)
+    size_t residente_pendiente() const { return res_hecho_ || !denso ? 0 : residente_bytes; }
     void calentar_residentes() {
         if (res_hecho_ || !residente_bytes || !denso || grabando_.empty()) return;
         parar_adelanto();
@@ -943,6 +946,7 @@ public:
     const int* pos3_ = nullptr;
     int desfase_ = 0;
     bool adelante(Estado& E, const std::vector<int>& ids, std::vector<float>& salida, const float* incr = nullptr, const int* pos3 = nullptr) {
+        if (al_empezar) al_empezar();  // docs/123
         struct SoltarPos3 { const int*& p; ~SoltarPos3() { p = nullptr; } } soltar_pos3{pos3_};
         pos3_ = pos3;
         desfase_ = E.desfase;

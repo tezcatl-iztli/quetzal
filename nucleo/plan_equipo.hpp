@@ -94,4 +94,18 @@ inline Plan planificar(const perfil::Perfil& P, const Politica& R = {}, bool pes
     return L;
 }
 
+// docs/123: varias calidades de pesos para el mismo motor. El catálogo da, de cada una, la RAM fija desde la que conviene
+// (ram_minima); se elige la que más pide de las que caben y están enteras en el disco. −1: la de siempre
+struct Calidad {
+    std::string nombre, indice, huella;
+    int ram_minima = 0;
+};
+template <class Existe>
+inline int elegir_calidad(const std::vector<Calidad>& v, int ram_mb, const Existe& existe) {
+    int k = -1;
+    for (size_t i = 0; i < v.size(); ++i)
+        if (v[i].ram_minima > 0 && v[i].ram_minima <= ram_mb && (k < 0 || v[i].ram_minima > v[static_cast<size_t>(k)].ram_minima) && existe(v[i].indice)) k = static_cast<int>(i);
+    return k;
+}
+
 }  // namespace ng::plan
