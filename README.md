@@ -57,13 +57,24 @@ Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se m
 
 ## Instalar y arrancar
 
-En Windows, un solo comando:
+No hace falta descargar los pesos a mano: Quetzal los baja y los comprueba.
+
+**En Windows**
+
+1. Descarga este repositorio: [ZIP de la rama principal](https://github.com/tezcatl-iztli/quetzal/archive/refs/heads/main.zip).
+2. Descomprímelo en un SSD con 46 GB libres.
+3. Entra en la carpeta que tiene `quetzal.ps1`, escribe `powershell` en la barra de direcciones del Explorador y pulsa Intro.
+4. Ejecuta:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File quetzal.ps1
 ```
 
-En Linux: `sh quetzal.sh`.
+5. Espera a que termine: compila, descarga 43,6 GB y carga el modelo. La página se abre sola en `http://127.0.0.1:7373`.
+
+**En Linux:** descarga y descomprime igual, entra en la carpeta y ejecuta `sh quetzal.sh`.
+
+Para volver a abrirlo otro día, repite el mismo comando: ya no descarga nada.
 
 La primera vez prepara lo que falte, en este orden:
 1. **El compilador.** Si no hay g++, en Windows descarga [WinLibs](https://winlibs.com/) (GCC con UCRT), comprueba su SHA-256 y lo deja en `compilador\`, sin instalar nada en el sistema. En Linux lo instala con el gestor de paquetes, que pide tu contraseña.
