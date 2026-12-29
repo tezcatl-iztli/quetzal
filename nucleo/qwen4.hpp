@@ -478,6 +478,16 @@ public:
     // directo calcula primero los expertos que ya están, guarda cada salida y las suma a y en el orden de siempre:
     // las mismas sumas en el mismo orden, el mismo resultado bit a bit.
     std::function<int(int, int)> estado_experto;
+    // docs/120: expertos repartidos con la tarjeta de video, al escribir (un token por pasada, expertos de 4 bits). El modelo no
+    // sabe de tarjetas: lo pone el programa. video_elegir(capa, usados, van) dice cuáles van a la tarjeta ANTES de pedir nada
+    // al disco; video_empezar los lanza (x ya girada y redondeada) y la CPU hace los demás mientras; video_terminar suma su
+    // salida a y. Un false en cualquiera de las dos: esos expertos los hace la CPU. video_visto ofrece el registro de un experto
+    // que acaba de pasar por la CPU, y video_cpu lo que tardó la CPU en los suyos (leer y calcular). Vacío = los mismos bits.
+    std::function<void(int, const std::vector<int>&, std::vector<int>&)> video_elegir;
+    std::function<bool(int, const float*, const std::vector<int>&, const float*)> video_empezar;
+    std::function<bool(float*)> video_terminar;
+    std::function<void(int, int, const uint8_t*)> video_visto;
+    std::function<void(int, double)> video_cpu;
     // docs/28 §2. predecir_expertos(capa destino, distancia, lista): en la capa l, el enrutador de la capa l+d (copia
     // guardada en la pasada anterior) aplicado a la entrada del MoE de la capa l; la lista va ordenada por el puesto
     // (el mejor puesto de los T tokens), hasta 32 por token. Sólo informa: no cambia ninguna cuenta del motor.
@@ -526,6 +536,9 @@ public:
     int cinta_filas = 1;
     // docs/37: prueba por diferencias: tras_moe(capa, H, T) puede tocar H justo después de inyectar el MoE de la capa
     std::function<void(int, std::vector<float>&, int)> tras_moe;
+    // docs/122: al acabar una pasada, sus tokens y las 4 corrientes tras la última capa (T × 8192), antes de la mezcla final
+    // (es la entrada de la cabeza MTP). Sólo se mira.
+    std::function<void(const std::vector<int>&, const std::vector<float>&)> al_final;
     struct Gradientes {
         std::vector<float> inicio, ngramas;            // DH: el estado inicial (la incrustación) y tras los n-gramas
         std::vector<std::vector<float>> mezcla, moe;   // [capa] DH: tras inyectar la mezcla y tras inyectar el MoE
@@ -935,6 +948,7 @@ public:
         desfase_ = E.desfase;
         const int T = static_cast<int>(ids.size());
         const int p0 = static_cast<int>(E.historia.size());
+        if (corte_T > 0 && !preparar_corte(E, T)) return false;  // docs/122
         empezar_pasada();
         for (int x : ids) E.historia.push_back(x);
         rutas.assign(CAPAS, {});
@@ -1060,7 +1074,88 @@ public:
             const size_t t = static_cast<size_t>(T - W + w);
             cintaW_[w].Hfin.assign(H.begin() + t * DH, H.begin() + (t + 1) * DH);
         }
+        if (al_final) al_final(ids, H);
         return hiper("model.language_model.hyper_connection_mixer.", H, T, salida, nullptr, atribuir ? &coef_final : nullptr);
+    }
+
+    // ---- docs/122: punto de retorno a mitad de la pasada ----
+    // Con corte_T = c > 0, una pasada de T > c tokens apunta de paso el estado que habría tras los c primeros: lo recurrente se
+    // copia dentro del bucle, cabeza a cabeza, cuando ya está en la caché del procesador; de K y V basta el tamaño.
+    // volver_corte() deja el estado como si sólo se hubieran pasado esos c tokens, sin rehacer nada. Sólo con la regla de
+    // memoria del modelo (modo 0) y sin sombras: con las demás, la pasada devuelve false.
+    int corte_T = 0;
+    Marca corte_;
+    bool preparar_corte(const Estado& E, int T) {
+        if (corte_T >= T || sombra || E.desfase != 0) return false;
+        for (int m : memoria)
+            if (m != 0) return false;
+        const size_t c = static_cast<size_t>(corte_T);
+        corte_.historia = E.historia.size() + c, corte_.desfase = 0;
+        corte_.KC = E.KC;
+        for (int k = 0; k < 2; ++k) corte_.S_sombra[k] = E.S_sombra[k], corte_.PI_sombra[k] = E.PI_sombra[k];
+        corte_.conv.resize(CAPAS), corte_.S.resize(CAPAS), corte_.PI.resize(CAPAS);
+        for (auto* n : {&corte_.nK, &corte_.nV, &corte_.nK8, &corte_.nV8, &corte_.nKe, &corte_.nVe}) n->assign(CAPAS, 0);
+        for (int l = 0; l < CAPAS; ++l) {
+            corte_.conv[l].resize(E.conv[l].size()), corte_.S[l].resize(E.S[l].size()), corte_.PI[l].resize(E.PI[l].size());
+            if (!qwen4::capa_completa(l)) continue;
+            corte_.conv[l] = E.conv[l];
+            const size_t fila = static_cast<size_t>(NKV) * HD, esc = static_cast<size_t>(NKV) * (HD / kv8_grupo);
+            corte_.nK[l] = E.K[l].size() + (kv8 ? 0 : c * fila), corte_.nV[l] = E.V[l].size() + (kv8 ? 0 : c * fila);
+            corte_.nK8[l] = E.K8[l].size() + (kv8 ? c * fila : 0), corte_.nV8[l] = E.V8[l].size() + (kv8 ? c * fila : 0);
+            corte_.nKe[l] = E.Ke[l].size() + (kv8 ? c * esc : 0), corte_.nVe[l] = E.Ve[l].size() + (kv8 ? c * esc : 0);
+        }
+        return true;
+    }
+    void volver_corte(Estado& E) {
+        E.historia.resize(corte_.historia);
+        std::swap(E.conv, corte_.conv), std::swap(E.S, corte_.S), std::swap(E.PI, corte_.PI), std::swap(E.ple_conv, corte_.ple_conv);
+        auto rec = [](auto& v, const std::vector<size_t>& n) { for (size_t l = 0; l < v.size(); ++l) v[l].resize(n[l]); };
+        rec(E.K, corte_.nK), rec(E.V, corte_.nV), rec(E.K8, corte_.nK8), rec(E.V8, corte_.nV8), rec(E.Ke, corte_.nKe), rec(E.Ve, corte_.nVe);
+    }
+    // la incrustación de unos tokens (T × 2048)
+    bool incrustar(const std::vector<int>& ids, std::vector<float>& e) {
+        e.resize(ids.size() * D);
+        return leer_filas(nombre("model.language_model.embed_tokens.weight"), std::vector<uint64_t>(ids.begin(), ids.end()), e.data());
+    }
+
+    // ---- docs/122: la cabeza MTP (predice el token que sigue al siguiente) ----
+    // Entrada, por posición i: H[i] = las 4 corrientes del modelo tras la última capa (T × 8192) y e[i] = la incrustación del
+    // token i+1 (T × 2048). Por corriente s: R_s = fc_hidden·norma(H_s) + fc_embedding·norma(e); luego una capa completa
+    // (atención con su propia memoria K/V, y su MoE de 256 expertos) y su mezcla final. salida (T × 2048) va al lm_head del
+    // modelo: es la predicción del token i+2. Hsal (opcional): sus 4 corrientes, la H del borrador siguiente.
+    // Em es un Estado aparte (se usa su última capa); este Modelo, uno aparte también (su archivo trae los tensores mtp.*).
+    int mtp_grupo = D;  // la norma de H: una por corriente (D) o una sobre las 4 (DH). Medido: por corriente acierta lo mismo o más (docs/122)
+    // solo_ultima: salida (y Hsal) sólo de la última posición; de las demás basta su K y V, así que no pasan por el MoE.
+    bool mtp(Estado& Em, const std::vector<float>& H, const std::vector<float>& e, int T, std::vector<float>& salida, std::vector<float>* Hsal = nullptr, bool solo_ultima = false) {
+        constexpr int l = CAPAS - 1;
+        static_assert(capa_completa(l));
+        if (H.size() != static_cast<size_t>(T) * DH || e.size() != static_cast<size_t>(T) * D) return false;
+        empezar_pasada();  // para lo residente: la primera pasada graba las piezas y la segunda las deja en RAM
+        rutas.resize(CAPAS), pesos_ruta.resize(CAPAS);
+        pos3_ = nullptr, desfase_ = 0;
+        const auto wh = cargar("mtp.pre_fc_norm_hidden.weight"), we = cargar("mtp.pre_fc_norm_embedding.weight");
+        const auto fh = cargar_bf("mtp.fc_hidden.weight"), fe = cargar_bf("mtp.fc_embedding.weight");
+        if (wh.empty() || we.empty() || fh.empty() || fe.empty()) return false;
+        std::vector<float> h = H, en = e, R, ee;
+        rmsnorm_1w(h.data(), T, DH, mtp_grupo, wh.data());
+        rmsnorm_1w(en.data(), T, D, D, we.data());
+        mm(h, T * HC, D, fh, D, R);
+        mm(en, T, D, fe, D, ee);
+        for (int t = 0; t < T; ++t)
+            for (int s = 0; s < HC; ++s)
+                for (int i = 0; i < D; ++i) R[(static_cast<size_t>(t) * HC + s) * D + i] += ee[static_cast<size_t>(t) * D + i];
+        std::vector<float> x, inj, y(static_cast<size_t>(T) * D);
+        const std::string pre = "mtp.layers.0.";
+        if (!hiper(pre + "attn_hyper_connection.", R, T, x, &inj)) return false;
+        if (!atencion(Em, l, pre + "self_attn.", x, T, static_cast<int>(kv_posiciones(Em, l)), y)) return false;
+        inyectar(R, y, inj, T);
+        if (solo_ultima && T > 1) R.erase(R.begin(), R.begin() + static_cast<std::ptrdiff_t>(static_cast<size_t>(T - 1) * DH)), T = 1;
+        if (!hiper(pre + "mlp_hyper_connection.", R, T, x, &inj)) return false;
+        if (!moe(l, pre + "mlp.", x, T, y)) return false;
+        inyectar(R, y, inj, T);
+        if (!hiper("mtp.hyper_connection_mixer.", R, T, salida, nullptr)) return false;
+        if (Hsal) *Hsal = std::move(R);
+        return true;
     }
 
     // ---- docs/107: lectura por capas ----
@@ -1144,6 +1239,7 @@ public:
             inyectar(H, Y, INJ, T);
             marca(5);
         }
+        if (al_final) al_final(ids, H);  // docs/122
         // la mezcla final por tramos, como la haría la última llamada a adelante (o todas)
         salida.clear();
         for (int a = todas ? 0 : (T - 1) / tramo * tramo; a < T; a += tramo) {
@@ -1154,6 +1250,8 @@ public:
         }
         return true;
     }
+    int cabida_expertos = 0;                       // docs/122: huecos por capa de la caché de expertos (0: sin grupos)
+    std::function<bool(int, int)> en_cache;        // docs/122: ¿está ya en la caché el experto e de la capa l?
     bool expertos_directo = false;  // docs/107: producto de 4 bits sobre los expertos empaquetados con cualquier número de tokens
     // docs/107 §6: segundos de adelante_capas por parte: 0 PLE, 1 conexiones hiper, 2 atención completa, 3 memoria lineal,
     // 4 MoE (enrutador, compartido y expertos), 5 copias e inyecciones
@@ -1242,7 +1340,69 @@ public:
     std::map<std::string, PerfilMm> perfil_mm;
     double perfil_expertos_s = 0;
     uint64_t perfil_expertos = 0;
-    std::vector<float> c2_sup_, c2_inf_;
+    // docs/122: el mejor token, sin certificado, para las propuestas: finalistas por la tabla (ids < propuesta_limite y los
+    // vistos) y su logit exacto. margen: primero − segundo entre los finalistas. false si no hay tabla
+    int propuesta_limite = 32768, propuesta_M = 16;
+    bool cabeza_propuesta(const float* x, const std::vector<int>& vistos, int& elegido, double& margen) {
+        const auto& t = nombre("lm_head.weight");
+        if (!tabla2 || tabla2->c.V != VOCAB || tabla2->c.D != D || t.formato != nxlm2::Formato::int8g64) return false;
+        cabeza2::Pregunta q;
+        const auto hilos = [](int n, const std::function<void(int, int)>& f) { para(n, f); };
+        cabeza2::preparar(*tabla2, x, tabla2_delta, q, hilos);
+        const auto cand = cabeza2::finalistas(*tabla2, q, propuesta_limite, vistos, propuesta_M, hilos);
+        const size_t K = cand.size();
+        constexpr int B = D / 64;
+        std::vector<int8_t> qb(K * D);
+        std::vector<float> eb(K * B);
+        std::vector<nxlm2::Modelo::Pieza> ps(K);
+        for (size_t k = 0; k < K; ++k) ps[k] = {&t, static_cast<uint64_t>(cand[k]), 1, qb.data() + k * D, eb.data() + k * B};
+        if (!K || !de(t).crudo_varios(ps)) return false;
+        float b1 = -1e30f, b2 = -1e30f;
+        for (size_t k = 0; k < K; ++k) {
+            float z = 0;
+            fila_i8(1, qb.data() + k * D, eb.data() + k * B, B, x, D, &z, 1);
+            if (z > b1) b2 = b1, b1 = z, elegido = cand[k];
+            else if (z > b2) b2 = z;
+        }
+        margen = static_cast<double>(b1) - b2;
+        return true;
+    }
+    std::vector<float> c2_sup_, c2_inf_, c2_x_;
+    // docs/122: los K tokens con mayor logit y sus logits EXACTOS sin leer lm_head entero, con las cotas que cabeza() acaba de
+    // calcular para este mismo x. Si L_K es la K-ésima mayor cota INFERIOR, hay K tokens con logit ≥ L_K: los K mayores de
+    // verdad tienen cota superior ≥ L_K. Mismo certificado (δ), mismos bits y mismo orden que la pasada completa. false (y no
+    // toca nada) si no hay cotas de este x o los candidatos son más de `tope`.
+    uint64_t mt_veces = 0, mt_candidatos = 0, mt_no = 0;
+    double mt_s = 0;
+    bool mayores_tabla(const float* x, int K, std::vector<int>& ids, std::vector<float>& zs, int tope = 4096) {
+        const auto& t = nombre("lm_head.weight");
+        if (!tabla2 || K < 1 || t.formato != nxlm2::Formato::int8g64 || c2_x_.size() != static_cast<size_t>(D) || c2_sup_.size() != static_cast<size_t>(VOCAB) ||
+            std::memcmp(c2_x_.data(), x, D * sizeof(float)) != 0) { ++mt_no; return false; }
+        const double a = ahora();
+        std::vector<float> o = c2_inf_;
+        std::nth_element(o.begin(), o.begin() + (K - 1), o.end(), std::greater<float>());
+        const float L = o[static_cast<size_t>(K - 1)];
+        std::vector<int> cand;
+        for (int v = 0; v < VOCAB; ++v)
+            if (c2_sup_[v] >= L) cand.push_back(v);
+        const size_t N = cand.size();
+        mt_candidatos += N;
+        if (N < static_cast<size_t>(K) || N > static_cast<size_t>(tope)) { ++mt_no; return false; }
+        constexpr int B = D / 64;
+        std::vector<int8_t> qb(N * D);
+        std::vector<float> eb(N * B), z(N);
+        std::vector<nxlm2::Modelo::Pieza> ps(N);
+        for (size_t k = 0; k < N; ++k) ps[k] = {&t, static_cast<uint64_t>(cand[k]), 1, qb.data() + k * D, eb.data() + k * B};
+        if (!de(t).crudo_varios(ps)) { ++mt_no; return false; }
+        para(static_cast<int>(N), [&](int k0, int k1) { for (int k = k0; k < k1; ++k) fila_i8(1, qb.data() + static_cast<size_t>(k) * D, eb.data() + static_cast<size_t>(k) * B, B, x, D, &z[static_cast<size_t>(k)], 1); });
+        std::vector<int> r(N);
+        for (size_t k = 0; k < N; ++k) r[k] = static_cast<int>(k);
+        std::partial_sort(r.begin(), r.begin() + K, r.end(), [&](int i, int j) { return z[i] > z[j] || (z[i] == z[j] && cand[i] < cand[j]); });
+        ids.clear(), zs.clear();
+        for (int k = 0; k < K; ++k) ids.push_back(cand[r[k]]), zs.push_back(z[r[k]]);
+        ++mt_veces, mt_s += ahora() - a;
+        return true;
+    }
     bool cabeza2_elegir(const float* x, int& elegido) {
         const auto& t = nombre("lm_head.weight");
         const cabeza2::Tabla& Tb = *tabla2;
@@ -1250,9 +1410,10 @@ public:
         const double a = ahora();
         ++med2.tokens;
         cabeza2::Pregunta q;
-        cabeza2::preparar(Tb, x, tabla2_delta, q);
+        cabeza2::preparar(Tb, x, tabla2_delta, q, [](int n, const std::function<void(int, int)>& f) { para(n, f); });
         c2_sup_.resize(VOCAB), c2_inf_.resize(VOCAB);
         cabeza2::cotas_todas(Tb, q, c2_sup_.data(), c2_inf_.data(), [](int n, const std::function<void(int, int)>& f) { para(n, f); });
+        c2_x_.assign(x, x + D);  // docs/122: las cotas quedan para mayores_tabla
         float L = -std::numeric_limits<float>::infinity();
         for (int v = 0; v < VOCAB; ++v) L = std::max(L, c2_inf_[v]);
         std::vector<int> cand;
@@ -2235,6 +2396,7 @@ private:
         std::copy(E.conv[l].begin(), E.conv[l].end(), ext.begin());
         std::copy(qkv.begin(), qkv.end(), ext.begin() + 3 * LQKV);
         std::copy(ext.end() - 3 * LQKV, ext.end(), E.conv[l].begin());
+        if (corte_T > 0) std::copy_n(ext.begin() + static_cast<size_t>(corte_T) * LQKV, 3 * LQKV, corte_.conv[l].begin());  // docs/122
         CintaCapa* cc = cinta ? &cinta_capas_[l] : nullptr;
         if (cc) {
             cc->c.resize(LQKV), cc->S0.resize(static_cast<size_t>(LV) * LKD * LVD);
@@ -2317,6 +2479,8 @@ private:
                         sb.kap += st[8 * (st[27] < 1 ? 0 : st[27] > 1 ? 2 : 1) + 6], sb.nk += 1;
                     } else
                         sb.e[modo == 3 ? 0 : modo] += paso_memoria(modo, S, pi, q.data(), k.data(), v, beta, dec, km.data(), gg.data(), oo);
+                    if (t == corte_T - 1)  // docs/122: la memoria de esta cabeza tras los corte_T primeros tokens
+                        std::copy_n(S, static_cast<size_t>(LKD) * LVD, &corte_.S[l][static_cast<size_t>(h) * LKD * LVD]), std::copy_n(pi, LKD, &corte_.PI[l][static_cast<size_t>(h) * LKD]);
                     double v2 = 0, o2 = 0;
                     for (int j = 0; j < LVD; ++j) v2 += static_cast<double>(v[j]) * v[j], o2 += static_cast<double>(oo[j]) * oo[j];
                     sb.v2 += v2;
@@ -2691,8 +2855,37 @@ private:
         std::vector<int> usados;
         for (int e = 0; e < EXPERTOS; ++e)
             if (!por_exp[e].empty()) usados.push_back(e);
+        std::vector<int> en_video;  // docs/120: los que hará la tarjeta: ni se anuncian ni se leen
+        const bool con_video = video_elegir && T == 1 && girados && bits_expertos == 4 && fuente_expertos && fuente_empaquetada && !cinta && !atribuir && !al_experto && !experto8 && quitar.tipo < 0;
+        if (con_video) {
+            video_elegir(l, usados, en_video);
+            if (!en_video.empty())
+                usados.erase(std::remove_if(usados.begin(), usados.end(), [&](int e) { return std::find(en_video.begin(), en_video.end(), e) != en_video.end(); }), usados.end());
+        }
         med.expertos_leidos += usados.size();
-        if (anunciar_expertos) {
+        // docs/122: con pocos tokens (2–16) cuyos expertos no caben a la vez en la caché, por grupos que sí caben: primero los
+        // que ya están (antes de que nadie los eche) y los que faltan se piden al disco a la vez, grupo a grupo. La suma va
+        // en el orden de siempre: mismos bits.
+        std::vector<std::vector<int>> grupos;
+        std::vector<int> de_flujo;
+        if (cabida_expertos > 0 && T > 1 && T <= 16 && static_cast<int>(usados.size()) > cabida_expertos && en_cache && anunciar_expertos && estado_experto && fuente_empaquetada &&
+            fuente_expertos && girados && !cinta) {
+            std::vector<int> orden = usados;
+            std::stable_partition(orden.begin(), orden.end(), [&](int e) { return en_cache(l, e); });
+            for (size_t i = 0; i < orden.size(); i += static_cast<size_t>(cabida_expertos)) {
+                grupos.emplace_back(orden.begin() + i, orden.begin() + std::min(orden.size(), i + static_cast<size_t>(cabida_expertos)));
+                std::sort(grupos.back().begin(), grupos.back().end());
+            }
+            anunciar_expertos(l, grupos[0]);
+            // los que no caben van al anillo de lectura adelantada (docs/107 §8): se piden YA, detrás de los del primer grupo,
+            // y llegan mientras se calculan el compartido y ese grupo
+            if (flujo_empezar && flujo_tomar && flujo_terminar && orden.size() - grupos[0].size() <= 16) {
+                de_flujo.assign(orden.begin() + cabida_expertos, orden.end());
+                std::sort(de_flujo.begin(), de_flujo.end());
+                grupos.resize(1);
+                if (!flujo_empezar(l, de_flujo)) { flujo_terminar(); return false; }
+            }
+        } else if (anunciar_expertos) {
             if (e9 >= 0 && por_exp[e9].empty()) {  // el 9.º también se pide (se lee al final de la capa)
                 auto lista = usados;
                 lista.insert(std::lower_bound(lista.begin(), lista.end(), e9), e9);
@@ -3015,6 +3208,76 @@ private:
             matmul(hh.data(), 1, INTER, dn.data(), D, Cc.sal9.data());
             return true;
         };
+        // docs/120: la tarjeta empieza con los suyos; `cerrar` recoge su suma (o los hace la CPU si falló) y acaba la capa
+        bool video_va = false;
+        if (!en_video.empty()) {
+            std::vector<float> pv;
+            for (const int e : en_video) pv.push_back(por_exp[e][0].second);
+            video_va = video_empezar(l, xe.data(), en_video, pv.data());
+        }
+        const double t_cpu = ahora();
+        auto cerrar = [&]() -> bool {
+            if (con_video) video_cpu(static_cast<int>(usados.size()), ahora() - t_cpu);
+            if (!en_video.empty()) {
+                const double c = ahora();
+                const bool hecho = video_va && video_terminar(y.data());
+                med.s_calc += ahora() - c;
+                if (!hecho) {
+                    med.expertos_leidos += en_video.size();
+                    if (anunciar_expertos) anunciar_expertos(l, en_video);
+                    std::vector<const uint8_t*> regs;
+                    for (const int e : en_video) {
+                        const double a = ahora();
+                        if (!fuente_empaquetada(l, e, 1, regs) || regs.size() != 1) return false;
+                        med.s_leer += ahora() - a, med.s_expertos += ahora() - a;
+                        promovido(e);
+                        experto9(regs[0], por_exp[e], oo);
+                        sumar9(e, por_exp[e], oo);
+                    }
+                }
+            }
+            return nueve();
+        };
+        if (!grupos.empty()) {  // docs/122
+            std::vector<std::vector<float>> sal(EXPERTOS);
+            std::vector<const uint8_t*> regs;
+            for (size_t g = 0; g < grupos.size(); ++g) {
+                if (g) anunciar_expertos(l, grupos[g]);
+                std::vector<int> faltan = grupos[g];
+                while (!faltan.empty()) {
+                    size_t k = 0;
+                    while (k < faltan.size() && estado_experto(l, faltan[k]) != 1) ++k;
+                    if (k == faltan.size()) k = 0;  // ninguno listo: el primero (espera)
+                    const int e = faltan[k];
+                    faltan.erase(faltan.begin() + static_cast<std::ptrdiff_t>(k));
+                    const double a = ahora();
+                    if (!fuente_empaquetada(l, e, 1, regs) || regs.size() != 1) return false;
+                    med.s_leer += ahora() - a, med.s_expertos += ahora() - a;
+                    const double c = ahora();
+                    promovido(e);
+                    experto9(regs[0], por_exp[e], sal[e]);
+                    if (al_experto) al_experto(l, e, por_exp[e], hh.data(), INTER + 8, sal[e].data());
+                    med.s_calc += ahora() - c;
+                }
+            }
+            for (size_t k = 0; k < de_flujo.size(); ++k) {
+                const int e = de_flujo[k];
+                const double a = ahora();
+                const uint8_t* reg = flujo_tomar(static_cast<int>(k));
+                med.s_leer += ahora() - a, med.s_expertos += ahora() - a;
+                if (!reg) { flujo_terminar(); return false; }
+                const double c = ahora();
+                promovido(e);
+                experto9(reg, por_exp[e], sal[e]);
+                if (al_experto) al_experto(l, e, por_exp[e], hh.data(), INTER + 8, sal[e].data());
+                med.s_calc += ahora() - c;
+            }
+            if (!de_flujo.empty()) flujo_terminar();
+            const double c = ahora();
+            for (int e : usados) sumar9(e, por_exp[e], sal[e]);
+            med.s_calc += ahora() - c;
+            return cerrar();
+        }
         // docs/28 §1: capa preparada → primero los expertos que ya están, cada salida guardada; la suma, en el orden
         // de siempre (usados creciente, el mismo que el de los tramos)
         if (gir && fuente_empaquetada && T <= 16 && estado_experto && !usados.empty() && estado_experto(l, usados[0]) >= 0) {
@@ -3034,6 +3297,7 @@ private:
                 const double c = ahora();
                 promovido(usados[k]);
                 experto9(regs[0], por_exp[usados[k]], sal[k]);
+                if (con_video) video_visto(l, usados[k], regs[0]);  // docs/120
                 if (al_experto) al_experto(l, usados[k], por_exp[usados[k]], hh.data(), INTER + 8, sal[k].data());  // docs/42
                 grabar(usados[k], por_exp[usados[k]], gh.data(), sal[k].data());
                 hecho[k] = 1;
@@ -3042,7 +3306,7 @@ private:
             const double c = ahora();
             for (size_t i = 0; i < U; ++i) sumar9(usados[i], por_exp[usados[i]], sal[i]);
             med.s_calc += ahora() - c;
-            return nueve();
+            return cerrar();
         }
         // docs/107 §8: lectura por capas con lectura adelantada: los mismos expertos, en el mismo orden (usados creciente),
         // mientras el disco ya lee los siguientes
@@ -3081,6 +3345,7 @@ private:
                     const auto& lista = por_exp[usados[k]];
                     promovido(usados[k]);
                     experto9(regs[static_cast<size_t>(usados[k] - e0)], lista, oo);
+                    if (con_video) video_visto(l, usados[k], regs[static_cast<size_t>(usados[k] - e0)]);  // docs/120
                     if (al_experto) al_experto(l, usados[k], lista, hh.data(), INTER + 8, oo.data());  // docs/42
                     grabar(usados[k], lista, gh.data(), oo.data());
                     sumar9(usados[k], lista, oo);
@@ -3131,7 +3396,7 @@ private:
             }
             i = j;
         }
-        return nueve();
+        return cerrar();
     }
 
     // PLE (capa 1): 16 filas de n-gramas por token → puerta por corriente → convolución dilatada → se suma a H
@@ -3283,6 +3548,7 @@ private:
         std::copy(E.ple_conv.begin(), E.ple_conv.end(), ext.begin());
         std::copy(gn.begin(), gn.end(), ext.begin() + 9 * DH);
         std::copy(ext.end() - 9 * DH, ext.end(), E.ple_conv.begin());
+        if (corte_T > 0) corte_.ple_conv.assign(ext.begin() + static_cast<size_t>(corte_T) * DH, ext.begin() + static_cast<size_t>(corte_T + 9) * DH);  // docs/122
         if (cinta) {  // docs/33 §2
             cinta_ple_.key.assign(key.begin() + static_cast<size_t>(T - 1) * DH, key.end());
             cinta_ple_.val.assign(val.begin() + static_cast<size_t>(T - 1) * D, val.end());

@@ -68,6 +68,8 @@
 #include "../piezas/alineacion_caliente.hpp"
 #include "../piezas/llamadas.hpp"  // docs/96 (C3): llamadas a conectores bien formadas desde el primer token
 #include "../piezas/gpu_flotante.hpp"  // docs/97: GPU opcional en la lectura del mensaje (--gpu si)
+#include "../piezas/expertos_video.hpp"  // docs/120: los expertos repartidos con la tarjeta de video al escribir (--gpu-expertos)
+#include "../piezas/borrador_mtp.hpp"  // docs/122: varios tokens por pasada con la cabeza MTP del modelo (--mtp)
 #include "../piezas/bucles.hpp"  // docs/106 (A4): --bucles cortar (motor 107: los números con separadores no son bucles)
 #include "../piezas/alfabeto.hpp"  // docs/106 §15 (motor 109): --alfabeto contexto, sin saltos a escrituras que no salen en el contexto
 // docs/104 §8.5 (1): el analizador del conector NEXLANG (el mismo código, no una copia) para la gramática de los programas
@@ -3548,6 +3550,12 @@ struct OpcVel {
     // motor 118: --contar-uso <archivo> (servidor): el motor cuenta el uso de cada experto (masa Σ w² y veces) y lo guarda
     // en ese archivo al terminar cada respuesta; si el archivo ya existe, sigue sumando sobre él. Sólo cuenta.
     std::string contar_uso;
+    // docs/122: --mtp <mtp_q4.nexllm>: la cabeza MTP propone el token que sigue al siguiente y el modelo comprueba los dos en
+    // una pasada. El texto es el mismo; sólo cambia el tiempo. Apagada por defecto. --mtp-siempre: sin medir si sale a cuenta
+    std::string mtp;
+    bool mtp_siempre = false;
+    std::string volcar_mtp;    // docs/122: --volcar-mtp archivo: por pasada, T, sus ids y las 4 corrientes finales (T × 8192 floats)
+    std::string gpu_expertos;  // docs/120: --gpu-expertos no | auto[:MB] | probar:MB | forzar[:MB]
     bool gpu = false;  // docs/97: --gpu si (servidor): la GPU en la lectura del mensaje, comprobada; apagada por defecto
     // docs/72: --alineacion <archivo de reglas> ENCIENDE la alineación en caliente en el servidor (piezas/alineacion_caliente.hpp).
     // Apagada por defecto. Sólo PREFERENCIAS con tope y presupuesto (las reglas duras no se admiten aquí todavía). Cuando el
@@ -3666,7 +3674,9 @@ static bool repartir_ram(OpcVel& op, bool ngc, int bx_ngc = 9, uint64_t tam_dens
     const int bx = ngc ? bx_ngc : formato_expertos(op.expertos);  // docs/61: el hueco de 4 bits es 1,31 veces el de 9 niveles
     if (!bx) { std::printf("--ram: archivo de expertos no válido: %s\n", op.expertos.c_str()); return false; }
     const double hueco = qwen4::CAPAS * (registro_expertos(bx) / 1048576.0);  // MB de un hueco en todas las capas
-    const double ram = static_cast<double>(op.ram_mb);
+    // docs/122: --mtp usa ≈ 128 MB (punto de retorno 63, lo denso de la cabeza, sus lecturas y sus últimas posiciones)
+    double ram = static_cast<double>(op.ram_mb);
+    if (!op.mtp.empty()) ram -= 128;
     if (ram < MINIMO * hueco + 64) { std::printf("--ram %zu: hacen falta al menos %.0f MB (caché de 8 por capa + 64)\n", op.ram_mb, MINIMO * hueco + 64); return false; }
     // docs/51: la tabla de cabeza2 va en RAM y sale del presupuesto; a cambio lm_head deja de leerse en cada token
     const double tabla = op.cabeza2.empty() ? 0.0 : static_cast<double>(cabeza2::bytes_ram_de(op.cabeza2)) / 1048576.0;
@@ -3804,7 +3814,10 @@ static Peticion leer(SOCKET s) {
 // crece: a partir de unos 32 tokens se leen casi todos los expertos de la capa una vez por tramo).
 // docs/72: los K logits mayores de UNA fila (ids y valores, de mayor a menor; a igual logit, el id menor, como la cabeza)
 // y el logsumexp de todo el vocabulario, por la pasada completa de lm_head (los mismos bits que cabeza()).
-static bool mayores_k(qwen4::Modelo& Q, const float* x, int K, std::vector<int>& ids, std::vector<float>& zs, double& lse) {
+// docs/122: sin_lse = no hace falta el logaritmo de la suma: basta la tabla certificada (los mismos ids y logits, sin leer lm_head)
+static bool mayores_tabla_si = true;  // --lm-entero: siempre la pasada completa (para comparar)
+static bool mayores_k(qwen4::Modelo& Q, const float* x, int K, std::vector<int>& ids, std::vector<float>& zs, double& lse, bool sin_lse = false) {
+    if (sin_lse && mayores_tabla_si && Q.mayores_tabla(x, K, ids, zs)) return true;
     double m = -std::numeric_limits<double>::infinity(), s = 0;
     std::vector<std::pair<float, int>> h;
     auto menor = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); };
@@ -3963,6 +3976,42 @@ struct GpuMotor {
 };
 static GpuMotor g_gpu;
 
+// docs/120: expertos en la tarjeta de video. «auto»: con memoria propia, se mide y sólo se queda si gana; «probar:MB»: lo mismo
+// con memoria compartida; «forzar[:MB]»: siempre (para comprobar la cuenta).
+static ng::piezas::ExpertosVideo g_video;
+static void encender_video(qwen4::Modelo& Q, const std::string& modo) {
+    if (modo.empty() || modo == "no") return;
+    if (Q.bits_expertos != 4 || !Q.fuente_empaquetada) { std::printf("--gpu-expertos: sólo con los expertos de 4 bits; sigue el procesador\n"); return; }
+    std::vector<float> sg;
+    for (int l = 0; l < qwen4::CAPAS; ++l) {
+        const auto s = q9::signos(q9::semilla(l, 1), qwen4::INTER);
+        sg.insert(sg.end(), s.begin(), s.end());
+    }
+    std::wstring cache;
+#ifdef _WIN32
+    if (const wchar_t* d = _wgetenv(L"LOCALAPPDATA")) {
+        cache = std::wstring(d) + L"\\Quetzal";
+        CreateDirectoryW(cache.c_str(), nullptr);
+        CreateDirectoryW((cache += L"\\sombreadores").c_str(), nullptr);
+    }
+#endif
+    using V = ng::piezas::ExpertosVideo;
+    const V::Modo mv = modo.rfind("forzar", 0) == 0 ? V::FORZAR : modo.rfind("probar", 0) == 0 ? V::PROBAR : V::AUTO;
+    const size_t p = modo.find(':');
+    const double t = ahora();
+    if (g_video.encender(Q.niveles4, sg.data(), mv, p == std::string::npos ? 0 : std::atoi(modo.c_str() + p + 1), cache)) {
+        Q.video_elegir = [](int l, const std::vector<int>& u, std::vector<int>& v) { g_video.elegir(l, u, v); };
+        Q.video_empezar = [](int l, const float* x, const std::vector<int>& e, const float* w) { return g_video.empezar(l, x, e, w); };
+        Q.video_terminar = [](float* y) { return g_video.terminar(y); };
+        Q.video_visto = [](int l, int e, const uint8_t* r) { g_video.visto(l, e, r); };
+        Q.video_cpu = [](int n, double s) { g_video.cpu(n, s); };
+        std::printf("expertos en la tarjeta (docs/120, %s): %s, %.3f ms por capa + %.3f ms por experto, subir uno %.3f ms (encender %.1f s)\n", modo.c_str(), g_video.nombre.c_str(),
+                    g_video.R.f * 1e3, g_video.R.g * 1e3, g_video.subida * 1e3, ahora() - t);
+    } else
+        std::printf("expertos en la tarjeta (docs/120): %s; sigue el procesador\n", g_video.motivo.c_str());
+    std::fflush(stdout);
+}
+
 static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcVel& op) {
     using namespace quetzal;
     constexpr int FIN1 = qwen4::plantilla::FIN_TURNO, FIN2 = qwen4::plantilla::FIN_TEXTO;  // <|im_end|>, <|endoftext|>
@@ -4023,7 +4072,36 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
         std::printf("Quetzal: sin visión (%s)\n", e.c_str());
         return false;
     }();
+    // docs/122: varios tokens por pasada (--mtp). La cabeza oye sólo lo que pasa por el estado de la plática; si pierde el hilo
+    // (otra conversación, una imagen) empieza de nuevo: acierta menos un rato, pero el texto no depende de ella.
+    std::unique_ptr<ng::piezas::BorradorMtp> mtp;
+    ng::piezas::RitmoMtp ritmo;
+    ritmo.siempre = op.mtp_siempre;
+    bool mtp_oye = false;
+    struct SinGancho {
+        qwen4::Modelo& Q;
+        ~SinGancho() { Q.al_final = nullptr; }
+    } sin_gancho{Q};
+    if (!op.mtp.empty()) {
+        std::string e;
+        mtp = std::make_unique<ng::piezas::BorradorMtp>();
+        if (!op.contar_uso.empty()) e = "con --contar-uso no: contaría expertos de tokens que no se escriben";
+        else if (Q.sombra || std::any_of(std::begin(Q.memoria), std::end(Q.memoria), [](int m) { return m != 0; })) e = "sólo con la memoria del modelo tal cual";
+        if (!e.empty() || !mtp->abrir(op.mtp, &e)) {
+            std::printf("Quetzal: un token por pasada (%s)\n", e.c_str());
+            mtp.reset();
+        } else {
+            Q.al_final = [&](const std::vector<int>& v, const std::vector<float>& H) { if (mtp_oye) mtp->anotar(v, H); };
+            std::printf("Quetzal: varios tokens por pasada con %s (docs/122)\n", op.mtp.c_str());
+        }
+    }
     auto pasar = [&](Foto& f, const std::vector<int>& v) {
+        struct Oido {
+            bool& o;
+            ~Oido() { o = false; }
+        } oido{mtp_oye};
+        mtp_oye = &f == &actual && std::none_of(v.begin(), v.end(), [](int k) { return k < 0; });
+        if (mtp && &f == &actual && !mtp_oye) mtp->reiniciar();
         size_t i = 0;
         while (i < v.size()) {
             size_t j = i;
@@ -4213,6 +4291,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
     // vez, y 8 tokens voraces: FNV-1a de los bits de la última capa en cada paso y de los ids elegidos. Cambia si cambia el
     // cálculo del motor, el modelo, sus opciones o un parche. Antes de encender la GPU: con ella da lo mismo (contrato entero).
     std::string huella_arranque;
+    g_video.pausa = op.huella_arranque;  // docs/120: la huella se calcula siempre en el procesador
     if (op.huella_arranque) {
         const double ah = ahora();
         qwen4::Estado EH;
@@ -4238,6 +4317,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
         for (auto& ch : vis) if (ch == '\n' || ch == '\r') ch = ' ';
         std::printf("Quetzal: huella de arranque %s (%zu + %zu tokens: «%s», %.1f s)\n", huella_arranque.c_str(), ph.size(), sh.size(), vis.c_str(), ahora() - ah);
     }
+    g_video.pausa = false;
 
     WSADATA w;
     if (WSAStartup(MAKEWORD(2, 2), &w)) { std::printf("Quetzal: WSAStartup falló\n"); return 1; }
@@ -4411,7 +4491,18 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                           con_vision ? "true" : "false", peticiones, actual.t.size(), op.max_contexto, op.max_respuesta, foto.t.size(), aparcados.size(), u_n, u_s, u_n ? (u_s - u_s_ind) / u_n : 0.0, u_ind, u_s_ind,
                           u_origen.c_str(), mc, al, g_gpu.json().c_str());
             std::string sb = b;
+            if (!op.gpu_expertos.empty()) {  // docs/120
+                std::string m = g_video.motivo;
+                std::replace_if(m.begin(), m.end(), [](unsigned char c) { return c == '"' || c == '\\' || c < 32; }, ' ');
+                sb.pop_back(), sb += ",\"expertos_tarjeta\":{\"estado\":\"" + m + "\",\"hechos\":" + std::to_string(g_video.en_tarjeta) + "}}";
+            }
             if (!huella_arranque.empty()) sb.pop_back(), sb += ",\"huella_arranque\":\"" + huella_arranque + "\"}";  // docs/106 (A3)
+            if (mtp) {  // docs/122
+                char bm[200];
+                std::snprintf(bm, sizeof bm, ",\"varios_tokens\":{\"propuestos\":%llu,\"aciertos\":%llu,\"dobles\":%llu,\"ganancia\":%.3f}}", static_cast<unsigned long long>(ritmo.propuestos),
+                              static_cast<unsigned long long>(ritmo.acertados), static_cast<unsigned long long>(ritmo.pasados), ritmo.ganancia());
+                sb.pop_back(), sb += bm;
+            }
             if (op.cortar_bucles) sb.pop_back(), sb += ",\"bucle\":" + std::to_string(u_bucle) + "}";                // docs/106 (A4)
             if (op.alfabeto_contexto)                                                                                 // docs/106 §15
                 sb.pop_back(), sb += ",\"alfabeto\":{\"cambios\":" + std::to_string(u_alf) + ",\"sin_salida\":" + std::to_string(u_alf_sin) + "}}";
@@ -4633,6 +4724,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
             };
             // docs/89: «aparcar»: el estado que se va a dejar (una conversación más larga que la foto) se guarda en el SSD;
             // y si la conversación empieza por un estado aparcado más largo que cualquier foto que sirva, se parte de él
+            if (mtp && (actual.t.empty() || !prefijo(actual.t))) mtp->reiniciar();  // docs/122: otra conversación
             const bool pide_aparcar = !op.aparcar.empty() && v["aparcar"] && v["aparcar"]->entero(0) != 0;
             if (pide_aparcar && actual.t.size() > foto.t.size() && !prefijo(actual.t)) aparcar_actual();
             bool de_aparcado = false;
@@ -4764,6 +4856,49 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
             std::vector<float> x_dc;
             std::vector<double> lp_dc;
             std::vector<int> mj_dc;
+            // docs/122: el token pasado por adelantado. actual.t no lo lleva hasta que la respuesta lo escribe; si escribe otro
+            // (o termina antes), el estado vuelve al punto de retorno y es como si no se hubiera pasado.
+            const json::Valor* vmtp = leido ? v["mtp"] : nullptr;  // "mtp":0 lo apaga sólo en esta petición (para comparar)
+            const bool con_mtp = mtp && !(vmtp && vmtp->es_numero() && vmtp->entero(1) == 0);
+            bool adel_hay = false;
+            int adel_id = -1, mtp_prop = -1;  // mtp_prop: lo que propuso la cabeza para este sitio (−1: nada)
+            double mtp_margen = 0, s_mtp = 0;
+            int n_mtp_prop = 0, n_mtp_bien = 0, n_mtp_dos = 0, n_mtp_usados = 0;
+            std::vector<float> adel_x;
+            auto quitar_adelanto = [&] {
+                if (!adel_hay) return;
+                Q.volver_corte(actual.E), mtp->descartar(1), adel_hay = false;
+            };
+            // pasa el token escrito t y deja en u la salida de su posición
+            auto pasar_token = [&](int t, bool proponer, std::vector<float>& u) {
+                if (mtp_prop >= 0) ritmo.resultado(mtp_margen, t == mtp_prop), n_mtp_bien += t == mtp_prop, mtp_prop = -1;
+                if (adel_hay && t == adel_id) {  // ya está pasado
+                    adel_hay = false, ++n_mtp_usados;
+                    actual.t.push_back(t), u.swap(adel_x);
+                    return true;
+                }
+                quitar_adelanto();
+                int d = -1;
+                bool dos = false;
+                if (proponer && ritmo.proponer()) {
+                    const double a = ahora();
+                    if (mtp->proponer(Q, t, d, mtp_margen)) {
+                        const double tp = ahora() - a;
+                        ritmo.tb.anotar(tp), s_mtp += tp, mtp_prop = d, ++n_mtp_prop;
+                        dos = ritmo.pasar_dos(mtp_margen) && d != FIN1 && d != FIN2;  // tras el fin no se pasa nada
+                    } else mtp->reiniciar();  // no se pudo leer la cabeza: se sigue sin ella
+                }
+                const double a = ahora();
+                Q.corte_T = dos ? 1 : 0, mtp_oye = true;
+                const bool bien = Q.adelante(actual.E, dos ? std::vector<int>{t, d} : std::vector<int>{t}, x);
+                Q.corte_T = 0, mtp_oye = false;
+                if (!bien) return false;
+                (dos ? ritmo.t2 : ritmo.t1).anotar(ahora() - a);
+                actual.t.push_back(t);
+                u.assign(x.begin(), x.begin() + qwen4::D);
+                if (dos) adel_hay = true, adel_id = d, ++n_mtp_dos, adel_x.assign(x.begin() + qwen4::D, x.begin() + 2 * qwen4::D);
+                return true;
+            };
             // Sigue el otro camino desde el estado actual (que todavía no tiene el token elegido): pasa el token alternativo
             // y, mientras la palabra no cierre, el que el modelo elegiría después. Luego vuelve: el estado queda con los
             // mismos bits. texto = lo que habría escrito, cortado donde cierra la palabra.
@@ -4775,6 +4910,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                 if (du::solo_separadores(texto)) { entera = true; return true; }  // un signo o un salto: no hay palabra que completar
                 if (const size_t f = du::cierre_palabra(texto); f != std::string::npos) { texto.resize(f), entera = true; return true; }  // el propio token la cierra
                 qwen4::Estado copia;
+                quitar_adelanto();  // docs/122: el otro camino sale de antes del token pasado por adelantado
                 if (op.dudas_comprobar) copia = actual.E;
                 qwen4::marcar(actual.E, marca_dudas);
                 bool bien = true;
@@ -4813,9 +4949,15 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
             // docs/106 (A5): por qué terminó: fin (<|im_end|>), llamada, tope (max tokens), contexto, veto, bucle, cortada, fallo
             const char* fin = "tope";
             for (int k = 0; k < maxr && vivo && !fallo; ++k) {
-                if (!pasar(actual, pa)) { fallo = true; break; }
+                std::vector<float> u;
+                if (k > 0 && con_mtp) {  // docs/122
+                    const bool cabe = k + 1 < maxr && actual.E.desfase == 0 && i_forzado >= forzado.size() && actual.t.size() + 2 < static_cast<size_t>(op.max_contexto);
+                    if (!pasar_token(pa[0], cabe, u)) { fallo = true; break; }
+                } else {
+                    if (!pasar(actual, pa)) { fallo = true; break; }
+                    u.assign(x.end() - qwen4::D, x.end());
+                }
                 if (k == 0) t_ind = ahora() - t0;
-                std::vector<float> u(x.end() - qwen4::D, x.end());
                 if (!Q.cabeza(u, 1, {}, lp, mj)) { fallo = true; break; }
                 if (mcog.activa && std::isfinite(Q.ultimo_margen)) mcog.paso(Q.ultimo_margen);  // docs/71: sólo observa
                 const double mg_k = Q.ultimo_margen;  // motor 116: lo de ESTE token, antes de que otra pasada lo pise
@@ -4843,7 +4985,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                     std::vector<int> ids;
                     std::vector<float> zs;
                     double lse = 0;
-                    if (!mayores_k(Q, u.data(), 20, ids, zs, lse)) { fallo = true; break; }
+                    if (!mayores_k(Q, u.data(), 20, ids, zs, lse, true)) { fallo = true; break; }
                     std::vector<double> w(ids.size());
                     double suma = 0;
                     for (size_t i = 0; i < ids.size(); ++i) suma += w[i] = std::exp((static_cast<double>(zs[i]) - zs[0]) / temperatura);
@@ -4895,7 +5037,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                         std::vector<int> ids;
                         std::vector<float> zs;
                         double lse = 0;
-                        if (!mayores_k(Q, u.data(), 64, ids, zs, lse)) { fallo = true; break; }
+                        if (!mayores_k(Q, u.data(), 64, ids, zs, lse, true)) { fallo = true; break; }
                         size_t rango = 0;
                         while (rango < ids.size() && !vale(ids[rango])) ++rango;
                         if (rango < ids.size()) {
@@ -4920,7 +5062,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                     std::vector<int> ids;
                     std::vector<float> zs;
                     double lse = 0;
-                    if (!mayores_k(Q, u.data(), 64, ids, zs, lse)) { fallo = true; break; }
+                    if (!mayores_k(Q, u.data(), 64, ids, zs, lse, true)) { fallo = true; break; }
                     size_t rango = 0;
                     while (rango < ids.size() && ids[rango] == ABRE_LLAMADA) ++rango;
                     if (rango < ids.size()) {
@@ -4953,7 +5095,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                         std::vector<int> ids;
                         std::vector<float> zs;
                         double lse = 0;
-                        if (!mayores_k(Q, u.data(), 64, ids, zs, lse)) { fallo = true; break; }
+                        if (!mayores_k(Q, u.data(), 64, ids, zs, lse, true)) { fallo = true; break; }
                         int otro = -1;
                         size_t rango = 0;
                         for (; rango < ids.size(); ++rango)
@@ -5057,6 +5199,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                 if (actual.t.size() + 1 >= static_cast<size_t>(op.max_contexto)) { fin = "contexto"; break; }
                 pa = {t};
             }
+            if (!fallo) quitar_adelanto();  // docs/122: el estado queda justo tras lo que lleva actual.t
             if (fallo) fin = "fallo";
             else if (!vivo) fin = "cortada";
             else if (bucle) fin = "bucle";
@@ -5078,6 +5221,14 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
             u_fin = fin;
             u_s = ahora() - t0, u_s_ind = t_ind, u_n = static_cast<int>(gen.size()), u_ind = static_cast<int>(resto.size()), u_origen = origen;
             std::printf("%d tokens en %.1f s (mensaje %.1f s; %.3f s/token)%s\n", u_n, u_s, u_s_ind, u_n ? (u_s - u_s_ind) / u_n : 0.0, vivo ? "" : " — cortada");
+            if (con_mtp && n_mtp_prop)
+                std::printf("varios tokens por pasada: %d propuestas (%.3f s cada una), acierta %d; %d pasadas dobles, %d tokens de regalo; típicos: de 1 %.3f s, de 2 %.3f s; ganancia prevista %.2f\n", n_mtp_prop,
+                            s_mtp / n_mtp_prop, n_mtp_bien, n_mtp_dos, n_mtp_usados, ritmo.t1.tipico(), ritmo.t2.tipico(), ritmo.ganancia());
+            if (Q.mt_veces || Q.mt_no) {  // docs/122
+                std::printf("los más probables por la tabla certificada: %llu veces (%.0f candidatos y %.3f s cada una), %llu por la pasada completa\n", static_cast<unsigned long long>(Q.mt_veces),
+                            static_cast<double>(Q.mt_candidatos) / static_cast<double>(Q.mt_veces + Q.mt_no), Q.mt_s / static_cast<double>(std::max<uint64_t>(1, Q.mt_veces)), static_cast<unsigned long long>(Q.mt_no));
+                Q.mt_veces = Q.mt_candidatos = Q.mt_no = 0, Q.mt_s = 0;
+            }
             if (muestreados) std::printf("temperatura %.2f: %d tokens muestreados (top-k 20, top-p 0,8)\n", temperatura, muestreados);
             if (llam_cambios || llam_sin_salida) std::printf("llamadas a conectores: %d token(s) cambiados para dejarlas válidas, %d sin salida\n", llam_cambios, llam_sin_salida);
             if (llam_cerradas) std::printf("llamadas a conectores: %d cerrada(s) por el motor porque el programa ya no tenía arreglo (docs/104 §8.13)\n", llam_cerradas);
@@ -5568,7 +5719,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
             return true;
         };
         if (!op.desempaquetar) Q.fuente_empaquetada = obtener;  // con ≤ 4 tokens, producto directo (docs/18)
-        if (!op.desempaquetar && bx == 4 && (op.lectura_capas > 0 || op.probar_capas > 0)) {  // docs/107 §8
+        if (!op.desempaquetar && bx == 4 && (op.lectura_capas > 0 || op.probar_capas > 0 || !op.mtp.empty())) {  // docs/107 §8
             Q.flujo_empezar = fl_empezar;
             Q.flujo_tomar = fl_tomar;
             Q.flujo_terminar = fl_terminar;
@@ -5650,6 +5801,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         if (op.expertos_i16) std::printf("expertos de 9 niveles con activaciones int16%s (docs/46)\n", op.expertos_i16 == 2 ? ", alto + bajo" : "");
     }
     if (!cargar_lineal4(op.lineal4, Q)) return 1;
+    encender_video(Q, op.gpu_expertos);  // docs/120
     // docs/30 §1: Freivalds sobre los logits (semilla imprevisible: la comprobación es contra fallos, no contra nadie)
     ng::Freivalds FV;
     int ver_hechas = 0, ver_saltos = 0;
@@ -5982,8 +6134,20 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
             std::printf("servidor: sólo con la generación voraz simple\n");
             return 1;
         }
+        if (!op.mtp.empty()) {  // docs/122
+            Q.cabida_expertos = op.cache;
+            Q.en_cache = [&cachec](int l, int e) { return cachec[static_cast<size_t>(l)].donde[static_cast<size_t>(e)] >= 0; };
+        }
         return servir_quetzal(Q, tk, op);
     }
+    // docs/122: volcado para medir la cabeza MTP aparte (mediciones/mtp_acierto.cpp)
+    std::unique_ptr<std::FILE, int (*)(std::FILE*)> f_mtp(op.volcar_mtp.empty() ? nullptr : std::fopen(op.volcar_mtp.c_str(), "wb"), std::fclose);
+    if (!op.volcar_mtp.empty() && !f_mtp) { std::printf("no se puede escribir %s\n", op.volcar_mtp.c_str()); return 1; }
+    if (f_mtp)
+        Q.al_final = [&f_mtp](const std::vector<int>& v, const std::vector<float>& H) {
+            const int T = static_cast<int>(v.size());
+            std::fwrite(&T, 4, 1, f_mtp.get()), std::fwrite(v.data(), 4, v.size(), f_mtp.get()), std::fwrite(H.data(), 4, H.size(), f_mtp.get());
+        };
     if (!op.prompts.empty()) {  // docs/58: varias indicaciones con el modelo cargado una vez; voraz, sin más opciones
         if (HM || op.m_T > 0 || op.certificar || op.comprobar || op.atribuir || !op.verificar.empty()) {
             std::printf("--prompts sólo con la generación voraz simple\n");
@@ -6049,6 +6213,82 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         std::printf("\n%d indicaciones, %d tokens generados en %.1f s (%.3f s/token con los prompts); huella %016llx; salida en %s%s\n", hechas, tokens_gen, s_gen,
                     tokens_gen ? s_gen / tokens_gen : 0.0, static_cast<unsigned long long>(hp), op.prompts_salida.c_str(), ok ? "" : " (FALLO al cerrar)");
         return ok ? 0 : 1;
+    }
+    if (!op.mtp.empty()) {  // docs/122: generación voraz con varios tokens por pasada
+        if (HM || op.m_T > 0 || op.certificar || op.comprobar || op.atribuir || trazar || !op.verificar.empty()) {
+            std::printf("--mtp sólo con la generación voraz simple\n");
+            return 1;
+        }
+        piezas::BorradorMtp B;
+        piezas::RitmoMtp RI;
+        RI.siempre = op.mtp_siempre;
+        std::string err;
+        if (!B.abrir(op.mtp, &err)) { std::printf("--mtp: %s\n", err.c_str()); return 1; }
+        Q.al_final = [&B](const std::vector<int>& v, const std::vector<float>& H) { B.anotar(v, H); };
+        Q.cabida_expertos = op.cache;
+        Q.en_cache = [&cachec](int l, int e) { return cachec[static_cast<size_t>(l)].donde[static_cast<size_t>(e)] >= 0; };
+        qwen4::Estado E;
+        E.iniciar();
+        std::vector<float> x;
+        std::vector<double> lp;
+        std::vector<int> mj, sal;
+        uint64_t h = 0xcbf29ce484222325ull;
+        int hechas = 0, n1 = 0, n2 = 0;
+        double s1 = 0, s2 = 0, sb = 0;
+        // la fila t de la última pasada: huella y elección
+        auto elegir = [&](int t) {
+            const std::vector<float> u(x.begin() + static_cast<size_t>(t) * qwen4::D, x.begin() + static_cast<size_t>(t + 1) * qwen4::D);
+            huella(h, u), ++hechas;
+            return Q.cabeza(u, 1, {}, lp, mj);
+        };
+        if (!Q.adelante(E, ids, x) || !elegir(T0 - 1)) { std::printf("fallo\n"); return 1; }
+        if (op.calentar) Q.calentar_residentes();
+        int sig = mj[0];
+        const double t0 = ahora();
+        while (hechas <= n) {
+            int d = -1;
+            double margen = 0;
+            bool dos = false;
+            const bool pide = RI.proponer() && hechas < n;
+            if (pide) {
+                const double a = ahora();
+                if (!B.proponer(Q, sig, d, margen)) { std::printf("fallo en la cabeza MTP\n"); return 1; }
+                const double t = ahora() - a;
+                sb += t, RI.tb.anotar(t);
+                dos = RI.pasar_dos(margen);
+            }
+            const double a = ahora();
+            const auto m0 = Q.med;
+            Q.corte_T = dos ? 1 : 0;
+            const bool ok = Q.adelante(E, dos ? std::vector<int>{sig, d} : std::vector<int>{sig}, x);
+            Q.corte_T = 0;
+            if (!ok || !elegir(0)) { std::printf("fallo\n"); return 1; }
+            sal.push_back(sig), sig = mj[0];
+            bool acierto = false;
+            if (dos) {
+                acierto = sig == d;
+                if (acierto) {
+                    sal.push_back(d);
+                    if (!elegir(1)) { std::printf("fallo\n"); return 1; }
+                    sig = mj[0];
+                } else Q.volver_corte(E), B.descartar(1);
+            }
+            const double t = ahora() - a;
+            if (pide) RI.resultado(margen, dos ? acierto : sig == d);
+            (dos ? s2 : s1) += t, ++(dos ? n2 : n1), (dos ? RI.t2 : RI.t1).anotar(t);
+            std::printf("  %s %6.3f s  expertos %.3f (%llu)  cálculo %.3f%s\n", dos ? acierto ? "2 bien" : "2 mal " : "1     ", t, Q.med.s_expertos - m0.s_expertos,
+                        static_cast<unsigned long long>(Q.med.expertos_leidos - m0.expertos_leidos), Q.med.s_calc - m0.s_calc, pide ? (" margen " + std::to_string(margen)).c_str() : "");
+        }
+        const double t = ahora() - t0;
+        std::printf("\ntexto generado: %s\n", tk.descodificar(sal).c_str());
+        std::printf("varios tokens por pasada (docs/122): %d tokens en %.2f s = %.4f s/token; %d pasadas de 1 (%.3f s), %d de 2 (%.3f s), %llu propuestas (%.3f s), aciertan %llu (%.1f %%)\n", hechas - 1, t,
+                    t / std::max(1, hechas - 1), n1, s1 / std::max(1, n1), n2, s2 / std::max(1, n2), static_cast<unsigned long long>(RI.propuestos), sb / std::max<uint64_t>(1, RI.propuestos),
+                    static_cast<unsigned long long>(RI.acertados), 100.0 * RI.acertados / std::max<uint64_t>(1, RI.propuestos));
+        std::printf("tiempos típicos: pasada de 1 %.3f s, de 2 %.3f s, propuesta %.3f s; ganancia prevista %.2f veces; acierto por margen:", RI.t1.tipico(), RI.t2.tipico(), RI.tb.tipico(), RI.ganancia());
+        for (int k = 0; k < piezas::RitmoMtp::TRAMOS; ++k) std::printf(" %.2f", RI.si[k] / RI.de[k]);
+        std::printf("\nhuella de las salidas: %016llx\n", static_cast<unsigned long long>(h));
+        for (size_t k = 0; k < peticiones.size(); ++k) esperar_peticion(static_cast<int>(k));
+        return es_error ? 1 : 0;
     }
     qwen4::Estado E;
     E.iniciar();
@@ -6580,6 +6820,10 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                     h_abiertos ? 1e3 * h_s / h_abiertos : 0.0);
     contrafactual = true;  // lo que sigue (--verificar) no se traza ni se perturba
     std::printf("\ntexto generado: %s\n", tk.descodificar(salida).c_str());
+    if (!op.gpu_expertos.empty())  // docs/120
+        std::printf("expertos en la tarjeta: %s; %llu en la tarjeta y %llu en el procesador, %llu subidos; medido: procesador %.3f ms, tarjeta %.3f ms + %.3f ms por capa\n", g_video.motivo.c_str(),
+                    static_cast<unsigned long long>(g_video.en_tarjeta), static_cast<unsigned long long>(g_video.en_cpu), static_cast<unsigned long long>(g_video.subidos), g_video.R.c * 1e3,
+                    g_video.R.g * 1e3, g_video.R.f * 1e3);
     // coste de VERIFICAR k tokens de una vez (decodificación especulativa, docs/18): tras la generación, pasadas de k
     // tokens del corpus (lo que sigue al prompt); el estado avanza, pero el coste no depende del contenido
     if (!op.verificar.empty()) {
@@ -7033,6 +7277,11 @@ int main(int argc, char** argv) {
             else if (a == "--lineal4-sin" && i + 1 < argc) g_lineal4_sin = argv[++i];  // motor 120 (docs/110 §13)
             else if (a == "--expertos8" && i + 1 < argc) op.expertos8 = argv[++i];    // motor 118 (docs/110 §8)
             else if (a == "--contar-uso" && i + 1 < argc) op.contar_uso = argv[++i];  // motor 118
+            else if (a == "--mtp" && i + 1 < argc) op.mtp = argv[++i];  // docs/122
+            else if (a == "--lm-entero") mayores_tabla_si = false;  // docs/122
+            else if (a == "--mtp-siempre") op.mtp_siempre = true;
+            else if (a == "--volcar-mtp" && i + 1 < argc) op.volcar_mtp = argv[++i];  // docs/122
+            else if (a == "--gpu-expertos" && i + 1 < argc) op.gpu_expertos = argv[++i];  // docs/120
             else if (a == "--gpu" && i + 1 < argc) op.gpu = std::string(argv[++i]) == "si";
             else if (a == "--alineacion" && i + 1 < argc) op.alineacion = argv[++i];
             else if (a == "--sin-parches") op.sin_parches = true;

@@ -45,6 +45,7 @@
 #include <cstring>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <string>
 #include <vector>
@@ -399,13 +400,15 @@ inline void consulta_clase(const Tabla& T, int k, const double* xr, Consulta& q)
     q.dif = std::sqrt(dif2);
 }
 // x (D floats) → pregunta (x' en double y la consulta de cada clase)
-inline void preparar(const Tabla& T, const float* x, double delta, Pregunta& P) {
+// para(n, f): reparto en hilos de las filas de U (cada una por su cuenta: mismos bits)
+template <typename Para>
+inline void preparar(const Tabla& T, const float* x, double delta, Pregunta& P, Para&& para) {
     const int D = T.c.D;
     P.xr.resize(D);
     double nx = 0;
     for (int i = 0; i < D; ++i) nx += static_cast<double>(x[i]) * x[i];
     P.norma_x = std::sqrt(nx);
-    for (int i = 0; i < D; ++i) {  // x' = U·x, acumulado en double
+    para(D, [&](int i0, int i1) { for (int i = i0; i < i1; ++i) {  // x' = U·x, acumulado en double
         const float* u = &T.U[static_cast<size_t>(i) * D];
         __m256d a0 = _mm256_setzero_pd(), a1 = a0;
         for (int k = 0; k < D; k += 8) {
@@ -415,9 +418,13 @@ inline void preparar(const Tabla& T, const float* x, double delta, Pregunta& P) 
         const __m256d s = _mm256_add_pd(a0, a1);
         const __m128d h = _mm_add_pd(_mm256_castpd256_pd128(s), _mm256_extractf128_pd(s, 1));
         P.xr[i] = _mm_cvtsd_f64(_mm_add_sd(h, _mm_unpackhi_pd(h, h)));
-    }
+    } });
     for (int k = 0; k < T.c.clases; ++k) consulta_clase(T, k, P.xr.data(), P.q[k]);
     P.kappa = kappa_de(T.c.V, delta);
+}
+
+inline void preparar(const Tabla& T, const float* x, double delta, Pregunta& P) {
+    preparar(T, x, delta, P, [](int n, auto&& f) { f(0, n); });
 }
 
 inline int32_t hsuma_i32(__m256i v) {
@@ -479,6 +486,48 @@ inline void cotas_todas(const Tabla& T, const Pregunta& P, float* sup, float* in
         const int n = T.c.f[k].filas;
         para((n + 1023) / 1024, [&, k, n](int b0, int b1) { cotas(T, P, k, b0 * 1024, std::min(n, b1 * 1024), sup, inf); });
     }
+}
+
+// docs/122: finalistas SIN certificado (para una propuesta que luego comprueba el modelo): los M tokens con mejor nota de la
+// tabla entre los de id < limite (el BPE numera antes las uniones más frecuentes) y los de `vistos` (ids ≥ limite que ya
+// han salido en el texto). Cribar por columnas no sirve: las direcciones con más energía son casi las mismas para todos.
+template <typename Para>
+inline std::vector<int> finalistas(const Tabla& T, const Pregunta& P, int limite, const std::vector<int>& vistos, int M, Para&& para) {
+    std::vector<std::pair<float, int>> todos;  // (nota, token)
+    std::mutex mx;
+    const auto mayor = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
+    for (int k = 0; k < T.c.clases; ++k) {
+        const Formato& f = T.c.f[k];
+        const Clase& K = T.cl[k];
+        const Consulta& q = P.q[k];
+        std::vector<int> filas;  // las filas de esta clase con esos ids altos (K.fila es creciente)
+        for (int v : vistos) {
+            const auto it = std::lower_bound(K.fila.begin(), K.fila.end(), v);
+            if (v >= limite && it != K.fila.end() && *it == v) filas.push_back(static_cast<int>(it - K.fila.begin()));
+        }
+        const int n0 = static_cast<int>(std::lower_bound(K.fila.begin(), K.fila.end(), limite) - K.fila.begin()), n = n0 + static_cast<int>(filas.size());
+        para((n + 255) / 256, [&, n0, n](int b0, int b1) {
+            std::vector<std::pair<float, int>> m;  // montículo con los M mejores de este hilo (el peor, arriba)
+            for (int r = b0 * 256; r < std::min(n, b1 * 256); ++r) {
+                const int i = r < n0 ? r : filas[static_cast<size_t>(r - n0)];
+                const uint8_t* fila = K.cod + static_cast<size_t>(i) * f.bytes_fila;
+                double s = 0;
+                for (int g = 0; g < f.tramos; ++g)
+                    s += static_cast<double>(K.R[static_cast<size_t>(i) * f.tramos + g]) * (2.0 / q.S[g]) *
+                         (static_cast<double>(suma_tramo(fila + K.off[g], f.bits[g], static_cast<int>(K.off[g + 1] - K.off[g]), &q.Y[static_cast<size_t>(K.col0[g])])) - q.K[g]);
+                const std::pair<float, int> a{static_cast<float>(s), K.fila[i]};
+                if (static_cast<int>(m.size()) < M) m.push_back(a), std::push_heap(m.begin(), m.end(), mayor);
+                else if (a.first > m[0].first) std::pop_heap(m.begin(), m.end(), mayor), m.back() = a, std::push_heap(m.begin(), m.end(), mayor);
+            }
+            std::lock_guard<std::mutex> g(mx);
+            todos.insert(todos.end(), m.begin(), m.end());
+        });
+    }
+    std::sort(todos.begin(), todos.end(), mayor);
+    if (static_cast<int>(todos.size()) > M) todos.resize(static_cast<size_t>(M));
+    std::vector<int> r;
+    for (const auto& t : todos) r.push_back(t.second);
+    return r;
 }
 
 }  // namespace ng::cabeza2

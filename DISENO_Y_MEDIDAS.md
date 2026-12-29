@@ -44,7 +44,10 @@ La referencia es una copia del modelo con los expertos a 8 bits, que está a 44 
 | qué | medida |
 |---|---|
 | Escribir | entre 0,25 y 0,8 s por token, según el momento y lo que haya abierto |
+| Escribir con temperatura | de 0,791 a 0,374 s por token (2,1 veces más rápido), con el mismo texto |
 | Leer un mensaje de 7 024 tokens | de 1 208 s al empezar a 391 s |
+
+Con temperatura hacen falta las 20 palabras más probables. Antes se leía la cabeza de salida entera en cada token. Ahora la tabla de dos etapas da una cota superior y otra inferior de cada palabra, y sólo se calculan las que pueden estar entre las 20: unas 349 de 248 320. El resultado es exacto.
 
 La versión de Linux se probó sólo en WSL con 4 GB de RAM y fue más lenta: 1,10 s por token.
 
@@ -58,7 +61,7 @@ La versión de Linux se probó sólo en WSL con 4 GB de RAM y fue más lenta: 1,
 ## En desarrollo para la siguiente versión
 
 - **Tarjeta de video con memoria propia.** El motor reparte los expertos entre la tarjeta y el procesador, compara tokens con y sin ella, y la apaga si no gana. Funciona en pruebas; falta medirlo en una tarjeta con memoria propia.
-- **Varios tokens por pasada**, con la cabeza de predicción del modelo original.
+- **Varios tokens por pasada**, con la cabeza de predicción del modelo original. El código ya está en el motor (`--mtp`), apagado. Acierta el 75,7 % de las veces y no cambia el texto. En el equipo medido, con 2,3 GB para el motor, el tiempo queda entre 0,89 y 1,14 veces la velocidad normal, porque manda el disco. Falta medirlo con más RAM y publicar el archivo de la cabeza.
 - **Varias calidades de pesos**, según la memoria del equipo.
 - **Mismas salidas bit a bit en Windows y Linux.**
 

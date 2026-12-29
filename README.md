@@ -31,6 +31,8 @@ Quetzal mete un modelo de 35 000 millones de parámetros en un equipo que ya tie
 | 1,6 GB | 0,50 a 0,54 s | cerca de 2 |
 | 2,3 GB | 0,26 s | cerca de 4 |
 
+Escribir con temperatura (textos creativos) es ahora 2,1 veces más rápido, con el mismo texto: de 0,791 a 0,374 s por token, medidos seguidos en el mismo equipo con 2,3 GB para el motor.
+
 La velocidad baja con otros programas abiertos y con contextos largos, que llegan a 32 768 tokens.
 
 **Lo que da la teoría en otros equipos.** Cada token necesita leer unos 2,3 GB de pesos, así que el límite lo pone el ancho de banda de la memoria donde están:
