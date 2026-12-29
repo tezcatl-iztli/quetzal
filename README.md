@@ -1,5 +1,7 @@
 # Quetzal
 
+![Quetzal contesta en español por qué el cielo es azul](imagenes/captura.png)
+
 Quetzal es un asistente local. Corre en una página en `127.0.0.1`, con herramientas, conectores y modo agente, sobre **un motor propio en C++ que ejecuta Qwen4-35B-A3B** (35 000 millones de parámetros, mezcla de expertos) en un portátil con 7 GB de RAM y sin tarjeta gráfica dedicada.
 
 Este repositorio trae **el código**: el motor, la interfaz, la página y los conectores. **Los pesos** van aparte, en Hugging Face (9 archivos, 43,6 GB, ya cuantizados en nuestro formato).
