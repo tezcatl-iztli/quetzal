@@ -40,6 +40,24 @@ function Get-Compilador {
     return $propio
 }
 $ucrt = Get-Compilador
+# El enlazador de g++ falla si la ruta del compilador tiene espacios («C:\Users\Juan Pérez\...»). En ese caso se compila a través de
+# una letra de unidad libre que apunta a esta carpeta (subst: no pide permisos y se quita al terminar) y con -no-canonical-prefixes,
+# para que g++ no busque la ruta de verdad que hay detrás de la letra.
+$letra = ''; $mas = @(); $env:NG_GXX = ''; $temporales = $env:TMP, $env:TEMP
+if ($PSScriptRoot -match '[^\x21-\x7E]') {
+    $usadas = [IO.DriveInfo]::GetDrives() | ForEach-Object { $_.Name.Substring(0, 2) }
+    foreach ($x in 'Q:', 'Y:', 'X:', 'W:', 'V:', 'U:', 'T:', 'S:', 'P:', 'O:', 'N:', 'M:') {
+        if ($usadas -contains $x) { continue }
+        & "$env:SystemRoot\System32\subst.exe" $x $PSScriptRoot
+        if ($LASTEXITCODE -eq 0) { $letra = $x; break }
+    }
+    if (-not $letra) { throw 'la ruta de esta carpeta tiene espacios o acentos y no hay una letra de unidad libre: muévela, por ejemplo, a C:\Quetzal' }
+    if ($ucrt.StartsWith("$PSScriptRoot\")) { $ucrt = $letra + $ucrt.Substring($PSScriptRoot.Length) }
+    New-Item -ItemType Directory -Force build\tmp | Out-Null
+    $env:TMP = $env:TEMP = "$letra\build\tmp"; $mas = @('-no-canonical-prefixes'); $env:NG_GXX = $mas[0]  # NG_GXX: para construir_nexlang.ps1
+}
+try {
+if ($letra) { [void](Get-PSDrive -PSProvider FileSystem); Set-Location "$letra\" }
 $mingw = $ucrt
 if ($ucrt -like '*\ucrt64\bin') {  # MSYS2: la interfaz y los conectores, con mingw64 si está
     $m = Join-Path (Split-Path -Parent (Split-Path -Parent $ucrt)) 'mingw64\bin'
@@ -51,7 +69,7 @@ $base = $env:PATH
 function Compilar-Con([string]$bin, [string]$que, [string[]]$args_) {
     $env:PATH = "$bin;$base"
     Write-Output "compilando $que ..."
-    & g++ @args_
+    & g++ @mas @args_
     if ($LASTEXITCODE -ne 0) { throw "g++ falló: $que" }
 }
 Compilar-Con $ucrt 'el motor (build\qwen4.exe)' @('-std=c++20', '-O3', '-mavx2', '-mfma', '-msse4.2', '-Wall', '-Wextra', '-static', 'mediciones/qwen4.cpp', '-o', 'build/qwen4.exe', '-lws2_32', '-ld3d11', '-ldxgi', '-ld3dcompiler_47')
@@ -63,7 +81,11 @@ $env:PATH = "$mingw;$base"
 Write-Output 'compilando el conector nexlang ...'
 & powershell -NoProfile -ExecutionPolicy Bypass -File herramientas\conectores\construir_nexlang.ps1 -Salida build\conectores\nexlang.exe
 if ($LASTEXITCODE -ne 0) { throw 'g++ falló: nexlang' }
-$env:PATH = $base
+} finally {
+    $env:PATH = $base; $env:TMP, $env:TEMP = $temporales
+    Set-Location $PSScriptRoot
+    if ($letra) { & "$env:SystemRoot\System32\subst.exe" $letra /d }
+}
 
 # Los conectores se dejan en quetzal_datos\conectores\<nombre>; Quetzal no los usa hasta que el usuario los aprueba en el panel «Conectores».
 # Si ya hay uno instalado no se toca (el panel avisa de las versiones nuevas).

@@ -1,3 +1,5 @@
+> **Primer Core de aceleración de inteligencia artificial en México**
+
 # Quetzal
 
 ![Quetzal contesta en español por qué el cielo es azul](imagenes/captura.png)
@@ -5,6 +7,39 @@
 Quetzal es un asistente local. Corre en una página en `127.0.0.1`, con herramientas, conectores y modo agente, sobre **un motor propio en C++ que ejecuta Qwen4-35B-A3B** (35 000 millones de parámetros, mezcla de expertos) en un portátil con 7 GB de RAM y sin tarjeta gráfica dedicada.
 
 Este repositorio trae **el código**: el motor, la interfaz, la página y los conectores. **Los pesos** van aparte, en Hugging Face (9 archivos, 43,6 GB, ya cuantizados en nuestro formato).
+
+## Instalar en Windows
+
+Necesitas Windows 10 u 11, 8 GB de RAM y 46 GB libres, mejor en un SSD. No hace falta saber programar ni ser administrador.
+
+**Con un comando**
+
+1. Pulsa la tecla Windows, escribe `powershell` y pulsa Intro.
+2. Copia esta línea, pégala en la ventana azul (con el botón derecho) y pulsa Intro:
+
+```powershell
+irm https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.ps1 | iex
+```
+
+3. Espera. Quetzal se prepara, descarga el modelo (43,6 GB: unas 2 horas con internet de 50 megas) y se abre solo en tu navegador.
+
+**O con el ratón**
+
+1. Descarga [el ZIP de Quetzal](https://github.com/tezcatl-iztli/quetzal/archive/refs/heads/main.zip).
+2. Púlsalo con el botón derecho y elige **Extraer todo**.
+3. En la carpeta que aparece, haz doble clic en **INSTALAR**.
+
+Si se corta el internet o apagas el equipo, repite el último paso: sigue donde se quedó. Al terminar tendrás dos accesos en el escritorio: **Quetzal**, para abrirlo, y **Cerrar Quetzal**.
+
+## Instalar en Linux
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.sh | sh
+```
+
+Queda en `~/quetzal`. Para abrirlo otro día: `sh ~/quetzal/quetzal.sh`.
+
+¿Algo no salió? Mira las [notas de instalación](INSTALACION.md): qué significa cada aviso y cómo resolverlo.
 
 ## Lo que hace
 
@@ -55,35 +90,13 @@ Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se m
 - **44 GB libres en un SSD** para los pesos.
 - Otros 2 GB si no tienes g++: se descarga solo.
 
-## Instalar y arrancar
+## Qué hace el instalador
 
-No hace falta descargar los pesos a mano: Quetzal los baja y los comprueba.
-
-**En Windows**
-
-1. Descarga este repositorio: [ZIP de la rama principal](https://github.com/tezcatl-iztli/quetzal/archive/refs/heads/main.zip).
-2. Descomprímelo en un SSD con 46 GB libres.
-3. Entra en la carpeta que tiene `quetzal.ps1`, escribe `powershell` en la barra de direcciones del Explorador y pulsa Intro.
-4. Ejecuta:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File quetzal.ps1
-```
-
-5. Espera a que termine: compila, descarga 43,6 GB y carga el modelo. La página se abre sola en `http://127.0.0.1:7373`.
-
-**En Linux:** descarga y descomprime igual, entra en la carpeta y ejecuta `sh quetzal.sh`.
-
-Para volver a abrirlo otro día, repite el mismo comando: ya no descarga nada.
-
-**Que se acople a tu equipo** (opcional): añade `-Dinamico` al comando (en Linux, `--dinamico`). Si la RAM alcanza, usa los pesos con más calidad. Además, toma la RAM que sobra y la devuelve cuando otro programa la necesita. Más en «Se ajusta a cada equipo».
-
-La primera vez prepara lo que falte, en este orden:
 1. **El compilador.** Si no hay g++, en Windows descarga [WinLibs](https://winlibs.com/) (GCC con UCRT), comprueba su SHA-256 y lo deja en `compilador\`, sin instalar nada en el sistema. En Linux lo instala con el gestor de paquetes, que pide tu contraseña.
-2. **La compilación**, en `build\`.
+2. **La compilación**, en `build\`. Después comprueba que el equipo puede con el modelo, antes de descargarlo.
 3. **Los pesos** (43,6 GB), desde Hugging Face, comprobando el CRC32C de cada archivo.
 
-Si se corta, repite el comando y sigue donde se quedó. Con `-SinDescargar` (en Linux, `SIN_DESCARGAR=1`) no descarga nada y dice qué falta.
+Con `-SinDescargar` (en Linux, `SIN_DESCARGAR=1`), `quetzal.ps1` no descarga nada y dice qué falta.
 
 **Este repositorio no contiene código ni binarios ajenos**: sólo las ligas oficiales, en [`ligas.json`](ligas.json) y en el catálogo del modelo.
 
@@ -122,11 +135,13 @@ Se descargan solos de [Hugging Face](https://huggingface.co/tezcatl-iztli/Quetza
 
 En [`modelos/catalogo_escalon.json`](modelos/catalogo_escalon.json) están el tamaño y el CRC32C de cada archivo. Quetzal los comprueba y dice cuál falta.
 
-## Arrancar
+## Arrancar con opciones
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File quetzal.ps1                 # pesos en modelos\qwen4
 powershell -ExecutionPolicy Bypass -File quetzal.ps1 -Pesos D:\qwen4 # pesos en otra carpeta
+powershell -ExecutionPolicy Bypass -File quetzal.ps1 -SinDinamico    # sin acoplar la calidad ni la RAM en marcha
+powershell -ExecutionPolicy Bypass -File quetzal.ps1 -Cerrar         # cerrar Quetzal
 ```
 
 Arranca la interfaz (puerto 7373) y el motor (puerto 7374), y abre `http://127.0.0.1:7373`. **Nada escucha fuera de `127.0.0.1`.**
@@ -161,10 +176,10 @@ Al arrancar, la interfaz mide el equipo (`nucleo/perfil_equipo.hpp`): procesador
 | contexto | 32 768 tokens con 6 GB de RAM o más; 16 384 con 4 GB o más; 8 192 si no |
 | hilos | uno por núcleo de rendimiento (el motor los cuenta; `NG_HILOS` los fija a mano) |
 
-Con `-Dinamico` hay dos ajustes más:
+Además, de serie (se quita con `-SinDinamico`; en Linux, `--sin-dinamico`):
 
 - **Calidad.** Desde 3 000 MB de RAM fija (equipos de unos 10 GB o más), la atención lineal va a 8 bits. La KL baja de 0,0825 a 0,0738 y el tiempo es 1,03 veces el normal, medido con 3 000 MB. Son los mismos archivos con otro índice de 327 KB.
-- **RAM en marcha.** La caché de expertos crece con la RAM libre y se encoge si queda menos del 6 %. Las respuestas son las mismas; sólo cambia cuánto se lee del disco. Está probado en Windows con 7,2 GB; falta medirlo en equipos con más RAM.
+- **RAM en marcha.** La caché de expertos crece con la RAM libre y se encoge si queda menos del 6 %. Las respuestas son las mismas; sólo cambia cuánto se lee del disco. Está probado con el modelo en Windows con 7,2 GB; falta medirlo con el modelo en Linux y en equipos con más RAM.
 
 **Los hilos no cambian las salidas.** Las sumas se parten siempre en los mismos 4 trozos, así que con 1, 2, 3, 4, 6, 8 o 16 hilos salen los mismos bits.
 

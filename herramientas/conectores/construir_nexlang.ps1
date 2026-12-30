@@ -13,6 +13,7 @@ $inc = 'R"NXRT(' + $motor + ')NXRT"' + "`n"
 [IO.File]::WriteAllText((Join-Path $PSScriptRoot "nexlang_rt_texto.inc"), $inc, (New-Object Text.UTF8Encoding $false))
 $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
 New-Item -ItemType Directory -Force (Split-Path -Parent $Salida) | Out-Null
-& g++ '-std=c++20' -O2 -Wall -Wextra -static '-Wl,--stack,268435456' herramientas/conectores/nexlang.cpp -o $Salida
+$mas = @(); if ($env:NG_GXX) { $mas = @($env:NG_GXX) }  # la opción que pone compilar.ps1 si la ruta tiene espacios
+& g++ @mas '-std=c++20' -O2 -Wall -Wextra -static '-Wl,--stack,268435456' herramientas/conectores/nexlang.cpp -o $Salida
 if ($LASTEXITCODE -ne 0) { throw "g++ falló" }
 Write-Output "compilado: $Salida"

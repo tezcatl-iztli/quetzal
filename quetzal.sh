@@ -9,9 +9,12 @@
 #   sh quetzal.sh              sólo el chat
 #   sh quetzal.sh --agente     además, el modo agente (docs/117): los comandos corren en una caja, sin red, y cada uno pide permiso;
 #                              para escribir en tu carpeta personal tienen que decir dónde, y se puede deshacer
-#   sh quetzal.sh --dinamico   si la RAM alcanza, los pesos con más calidad; y el motor toma y devuelve RAM en marcha
+#   sh quetzal.sh --sin-dinamico   de serie se acopla al equipo (si la RAM alcanza, los pesos con más calidad; y el motor toma y
+#                              devuelve RAM en marcha); esto lo quita. «--dinamico» se sigue aceptando: ya no hace falta
 cd "$(dirname "$0")" || exit 1
 [ -x build/quetzal_web ] && [ -x build/qwen4 ] || sh compilar.sh || exit 1
+# ¿puede este equipo? (antes de descargar 43,6 GB)
+E=$(build/quetzal_web --equipo .) || { echo "este equipo no puede con Quetzal; no se descargan los pesos:"; echo "$E"; exit 1; }
 
 C=modelos/catalogo_escalon.json
 P=$(sed -n 's/.*"carpeta": *"\([^"]*\)".*/\1/p' $C | head -1 | sed 's/\\\\/\//g')
@@ -44,16 +47,22 @@ if [ "$quedan" -gt 0 ]; then
   done || exit 1
   echo "pesos completos y comprobados (CRC32C)"
 fi
-A=; D=
+A=; D=1
 while :; do
   case "$1" in
     --agente) A=1; shift ;;
     --dinamico) D=1; shift ;;
+    --sin-dinamico) D=; shift ;;
     *) break ;;
   esac
 done
 [ -z "$A" ] || set -- --confinar si --transacciones si --monitor si --fuera si --salida resumida "$@"
 [ -z "$D" ] || set -- --calidad auto --ram-elastica si "$@"
+# con escritorio, abre la página en el navegador cuando el motor ya contesta
+if command -v xdg-open > /dev/null && command -v curl > /dev/null && [ -n "$DISPLAY$WAYLAND_DISPLAY" ]; then
+  ( i=0; until curl -s -o /dev/null http://127.0.0.1:7374/api/estado; do i=$((i + 1)); [ $i -lt 600 ] || exit; sleep 2; done; xdg-open http://127.0.0.1:7373/ ) > /dev/null 2>&1 &
+fi
+echo "cuando termine de cargar (unos 2 minutos en un SSD), Quetzal está en http://127.0.0.1:7373/  ·  para cerrarlo: Ctrl+C"
 # las mismas piezas del chat que en Windows (quetzal.ps1)
 exec build/quetzal_web --puerto 7373 --motor 7374 --motor-exe build/qwen4 --catalogo modelos/catalogo_escalon.json \
     --web web/quetzal_escalon.html --guia web/quetzal_guia.md \

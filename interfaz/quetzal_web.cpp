@@ -1781,6 +1781,16 @@ static void parar_motor() {
 #endif
         for (int i = 0; i < 60 && estado_motor() != "null"; ++i) Sleep(1000);
 }
+// docs/124: el motor corre en la misma carpeta que la interfaz; en Windows se le da la ruta tal cual (relativa si lo era), porque la
+// completa puede llevar letras que su línea de órdenes, que no es UTF-8, no representa («C:\Users\José\...»)
+static fs::path ruta_motor(const fs::path& p) {
+#ifdef _WIN32
+    return p;
+#else
+    std::error_code ec;
+    return fs::absolute(p, ec);
+#endif
+}
 static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     if (motor_exe.empty()) { err = "la interfaz no gestiona el motor (falta --motor-exe)"; return false; }
     if (faltan(M) > 0) { err = "faltan archivos del modelo"; return false; }
@@ -1823,7 +1833,7 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     std::string args = "servidor \"" + indice + "\" \"" + M.tokenizador + "\" " + opts + " --puerto " + std::to_string(O.motor) + " --max-contexto " + std::to_string(contexto);
     if (!M.visual.empty() && fs::exists(fs::path(ancho(M.visual)), ec)) args += " --visual \"" + M.visual + "\"";
     if (!M.sistema.empty()) args += " --sistema \"" + M.sistema + "\"";
-    if (O.aparcar) args += " --aparcar \"" + ruta_u8(fs::absolute(fs::path(O.datos) / "aparcado", ec)) + "\"";  // docs/89
+    if (O.aparcar) args += " --aparcar \"" + ruta_u8(ruta_motor(fs::path(O.datos) / "aparcado")) + "\"";  // docs/89
     if (O.sin_parches) args += " --sin-parches";  // docs/89 §6
     if (gpu_pedida) args += " --gpu si";           // docs/97: el interruptor de la página (el motor decide si puede)
     if (O.video && hay_video && opts.find("--gpu-expertos") == std::string::npos) {  // docs/120: el motor mide y decide
@@ -1834,7 +1844,7 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     // docs/93: con --reloj-respuesta el motor mide la claridad de cada palabra (metacognición de docs/71; no cambia ningún token)
     if (O.reloj_respuesta) {
         const fs::path cal = fs::path(ancho(M.indice)).parent_path() / "metacognicion.cal";
-        if (fs::exists(cal, ec)) args += " --metacognicion \"" + ruta_u8(fs::absolute(cal, ec)) + "\"";
+        if (fs::exists(cal, ec)) args += " --metacognicion \"" + ruta_u8(ruta_motor(cal)) + "\"";
     }
 #ifdef _WIN32
     std::wstring cmd = L"\"" + ancho(motor_exe) + L"\" " + ancho(args);
@@ -4691,6 +4701,15 @@ int main(int argc, char** argv) {
             std::fflush(stdout);
         }
         return 0;
+    }
+    if (argc >= 2 && std::string(argv[1]) == "--equipo") {  // docs/124: ¿puede este equipo? (antes de descargar los pesos). 0 sí, 1 no
+        auto Pe = ng::perfil::leer(argc >= 3 ? argv[2] : ".");
+        if (const char* s = std::getenv("NG_ENSAYO_RAM_MB")) Pe.ram_total = static_cast<uint64_t>(std::max(0.0, std::atof(s))) << 20;
+        const auto L = ng::plan::planificar(Pe, {}, true);
+        std::printf("%s, %s de RAM\n", Pe.cpu.c_str(), ng::perfil::gb(Pe.ram_total).c_str());
+        for (const auto& m : L.motivos) std::printf("NO PUEDE: %s\n", m.c_str());
+        for (const auto& a : L.avisos) std::printf("aviso: %s\n", a.c_str());
+        return L.corre ? 0 : 1;
     }
     if (argc >= 3 && std::string(argv[1]) == "--desconfinar") {  // docs/76: quita la etiqueta de integridad baja de una carpeta de trabajo
         std::string err;

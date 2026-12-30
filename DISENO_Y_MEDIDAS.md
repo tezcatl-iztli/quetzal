@@ -38,13 +38,13 @@ La referencia es una copia del modelo con los expertos a 8 bits, que está a 44 
 |---|---|---|
 | 4 bits de partida | 0,1356 | 86,52 % |
 | lo publicado | 0,0825 | 90,16 % |
-| con el índice de más calidad (`-Dinamico`, desde 3 000 MB para el motor) | 0,0738 | |
+| con el índice de más calidad (se elige solo, desde 3 000 MB para el motor) | 0,0738 | |
 
 El índice de más calidad lleva toda la atención lineal a 8 bits. Con 2 331 MB costaba 1,31 veces el tiempo, porque lo denso no cabía entero en RAM. Con 3 000 MB cabe y cuesta 1,03 veces.
 
 ## RAM en marcha
 
-Con `-Dinamico`, la caché de expertos cambia de tamaño entre dos pasadas:
+De serie (se quita con `-SinDinamico`), la caché de expertos cambia de tamaño entre dos pasadas:
 
 - si queda libre menos del 6 % de la RAM, devuelve lo que falta;
 - si sobra, toma como mucho la mitad de lo que sobra;
