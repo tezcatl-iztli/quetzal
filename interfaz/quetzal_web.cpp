@@ -1594,9 +1594,19 @@ static void poner_aviso(const std::string& s) {
     std::lock_guard<std::mutex> g(m_aviso);
     motor_aviso = s;
 }
+// docs/125: vigilar el motor. Si se cierra al cargar, la página dice por qué; con los ajustes al equipo puestos se intenta una vez
+// con lo de siempre (respaldo). Las líneas del motor se guardan sólo mientras carga: después pueden llevar palabras de las pláticas.
+static std::atomic<int> motor_vez{0};          // cada arranque o parada pedida cambia el número: el vigilante de antes se retira
+static std::atomic<bool> motor_respaldo{false}, motor_caido{false};
+static std::mutex m_lineas;
+static std::string motor_lineas;  // lo que escribió al cargar
 static std::string leer_aviso() {
     std::lock_guard<std::mutex> g(m_aviso);
     return motor_aviso;
+}
+static std::string leer_lineas() {
+    std::lock_guard<std::mutex> g(m_lineas);
+    return motor_lineas;
 }
 // docs/106 (A3): la huella de arranque del motor frente a la del catálogo. "" si coinciden o el catálogo no da ninguna;
 // si no, el aviso para la página. Con el motor ocupado o parado (mot = "null") vale el último aviso calculado.
@@ -1765,6 +1775,7 @@ static bool opciones_auto(const ModeloCat& M, std::string& opts, std::string& av
 static bool gpu_pedida = false;
 // el motor: parar (le pide que salga) y arrancar el del modelo elegido
 static void parar_motor() {
+    ++motor_vez;
     int e = 0;
     std::string t;
     pedir_motor("POST", "/api/salir", "{}", e, [](const std::string&) { return true; }, &t, 5000);
@@ -1791,9 +1802,71 @@ static fs::path ruta_motor(const fs::path& p) {
     return fs::absolute(p, ec);
 #endif
 }
+static bool arrancar_motor(const ModeloCat& M, std::string& err);
+static std::string causa_motor(long codigo) {
+    std::string ult;
+    {
+        std::lock_guard<std::mutex> g(m_lineas);
+        std::istringstream s(motor_lineas);
+        for (std::string l; std::getline(s, l);)
+            if (l.find_first_not_of(" \r\t") != std::string::npos) ult = l;
+    }
+    while (!ult.empty() && (ult.back() == '\r' || ult.back() == ' ')) ult.pop_back();
+    char b[64];
+    std::snprintf(b, sizeof b, "código %lX", static_cast<unsigned long>(codigo) & 0xFFFFFFFFul);
+    std::string s = b;
+#ifdef _WIN32
+    switch (static_cast<unsigned long>(codigo)) {
+        case 0xC000001Dul: s += ": el procesador no tiene una instrucción que hace falta (AVX2 o FMA)"; break;
+        case 0xC0000135ul: s += ": falta un componente de Windows (DLL)"; break;
+        case 0xC0000005ul: s += ": error de memoria"; break;
+        case 0xC0000017ul: case 0xC000012Dul: s += ": Windows se quedó sin memoria"; break;
+        case 0xC0000006ul: s += ": no se pudo leer el disco"; break;
+        default: break;
+    }
+#endif
+    return s + (ult.empty() ? "" : "; lo último que dijo: " + ult.substr(0, 300));
+}
+// el motor terminó sin que se le pidiera (vez = la de su arranque)
+static void motor_termino(int vez, long codigo, bool contesto) {
+    if (motor_vez != vez) return;
+    const std::string por = causa_motor(codigo);
+    std::printf("[el motor se cerró (%s)]\n", por.c_str());
+    std::fflush(stdout);
+#ifdef _WIN32
+    const bool a_mano = static_cast<unsigned long>(codigo) == 0xC000013Aul;  // cerraron su ventana
+#else
+    const bool a_mano = false;
+#endif
+    motor_caido = true;
+    if (a_mano) { poner_aviso("Se cerró la ventana del motor (qwen4). Cierra Quetzal y vuelve a abrirlo."); return; }
+    if (!contesto && (O.elastica || O.calidad) && !motor_respaldo.exchange(true)) {
+        std::lock_guard<std::mutex> arranque(m_arranque);
+        if (motor_vez != vez) return;
+        ModeloCat M;
+        {
+            std::lock_guard<std::mutex> g(m_modelos);
+            const ModeloCat* p = buscar_modelo(modelo_activo);
+            if (!p) return;
+            M = *p;
+        }
+        std::printf("[se vuelve a arrancar sin los ajustes al equipo (docs/125)]\n");
+        std::string err;
+        if (arrancar_motor(M, err)) return;
+        poner_aviso(err);
+        return;
+    }
+    poner_aviso("El motor se cerró (" + por + "). Cierra Quetzal y vuelve a abrirlo; si se repite, abre DIAGNOSTICO y manda el resultado.");
+}
 static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     if (motor_exe.empty()) { err = "la interfaz no gestiona el motor (falta --motor-exe)"; return false; }
     if (faltan(M) > 0) { err = "faltan archivos del modelo"; return false; }
+    const int vez = ++motor_vez;
+    motor_caido = false;
+    {
+        std::lock_guard<std::mutex> g(m_lineas);
+        motor_lineas.clear();
+    }
     std::string opts = M.opciones;
     if (opts == "auto") {  // docs/70
         std::string aviso;
@@ -1815,13 +1888,14 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
             poner_aviso(err);
             return false;
         }
-        opts.replace(k, 10, "--ram " + std::to_string(L.ram_mb));
+        const int ram = motor_respaldo ? std::min(L.ram_mb, 2331) : L.ram_mb;  // docs/125: la medida en el equipo de referencia
+        opts.replace(k, 10, "--ram " + std::to_string(ram));
         contexto = std::min(contexto, L.contexto);
         hay_video = hay_video || L.probar_video;
         std::printf("[equipo: %d núcleos de rendimiento, %s de RAM → --ram %d, contexto %d (los hilos los elige el motor ≥131)]\n", L.hilos,
-                    ng::perfil::gb(Pe.ram_total).c_str(), L.ram_mb, contexto);
+                    ng::perfil::gb(Pe.ram_total).c_str(), ram, contexto);
         for (const auto& a : L.avisos) std::printf("[equipo: %s]\n", a.c_str());
-        if (O.calidad && M.huella_arranque.empty()) {  // docs/123 (la huella de arranque del catálogo es la del índice de siempre)
+        if (O.calidad && !motor_respaldo && M.huella_arranque.empty()) {  // docs/123 (la huella de arranque del catálogo es la del índice de siempre)
             const int q = ng::plan::elegir_calidad(M.calidades, L.ram_mb, [&](const std::string& i) { return fs::exists(fs::path(ancho(i)), ec); });
             if (q >= 0) {
                 indice = M.calidades[static_cast<size_t>(q)].indice;
@@ -1829,7 +1903,7 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
             }
         }
     }
-    if (O.elastica && opts.find("--ram-elastica") == std::string::npos) opts += " --ram-elastica";  // docs/123
+    if (O.elastica && !motor_respaldo && opts.find("--ram-elastica") == std::string::npos) opts += " --ram-elastica";  // docs/123
     std::string args = "servidor \"" + indice + "\" \"" + M.tokenizador + "\" " + opts + " --puerto " + std::to_string(O.motor) + " --max-contexto " + std::to_string(contexto);
     if (!M.visual.empty() && fs::exists(fs::path(ancho(M.visual)), ec)) args += " --visual \"" + M.visual + "\"";
     if (!M.sistema.empty()) args += " --sistema \"" + M.sistema + "\"";
@@ -1851,8 +1925,47 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     STARTUPINFOW si{};
     si.cb = sizeof si, si.dwFlags = STARTF_USESHOWWINDOW, si.wShowWindow = SW_SHOWMINNOACTIVE;
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) { err = "no se pudo arrancar " + motor_exe; return false; }
+    SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    const bool tubo = CreatePipe(&rd, &wr, &sa, 1 << 16);
+    if (tubo) {
+        SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+        si.dwFlags |= STARTF_USESTDHANDLES, si.hStdOutput = wr, si.hStdError = wr;
+    }
+    const BOOL nacio = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, tubo, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi);
+    const DWORD e_nacer = GetLastError();
+    if (tubo) CloseHandle(wr);
+    if (!nacio) {
+        if (tubo) CloseHandle(rd);
+        err = "no se pudo arrancar " + motor_exe + " (error " + std::to_string(e_nacer) + " de Windows)" +
+              (e_nacer == 2 || e_nacer == 3 || e_nacer == 5 || e_nacer == 225 ? ": puede que el antivirus lo haya borrado o detenido; permite la carpeta de Quetzal y abre INSTALAR" : "");
+        poner_aviso(err);
+        return false;
+    }
     CloseHandle(pi.hThread);
+    auto contesto = std::make_shared<std::atomic<bool>>(false);
+    if (tubo) std::thread([rd, contesto] {  // lo que escribe el motor sale en la ventana de la interfaz; se guarda sólo mientras carga
+        char b[4096];
+        DWORD n = 0;
+        while (ReadFile(rd, b, sizeof b, &n, nullptr) && n) {
+            std::fwrite(b, 1, n, stdout), std::fflush(stdout);
+            if (!*contesto) {
+                std::lock_guard<std::mutex> g(m_lineas);
+                if (motor_lineas.size() < 65536) motor_lineas.append(b, n);
+            }
+        }
+        CloseHandle(rd);
+    }).detach();
+    HANDLE vigila = nullptr;
+    if (DuplicateHandle(GetCurrentProcess(), pi.hProcess, GetCurrentProcess(), &vigila, 0, FALSE, DUPLICATE_SAME_ACCESS)) std::thread([vigila, vez, contesto] {
+        while (WaitForSingleObject(vigila, 1000) == WAIT_TIMEOUT)
+            if (!*contesto && motor_vez == vez && estado_motor() != "null") *contesto = true;
+        DWORD cod = 1;
+        GetExitCodeProcess(vigila, &cod);
+        CloseHandle(vigila);
+        Sleep(300);  // que se termine de leer lo último que escribió
+        motor_termino(vez, static_cast<long>(cod), *contesto);
+    }).detach();
     poner_aviso("");
     if (motor_proceso) CloseHandle(motor_proceso);
     motor_proceso = pi.hProcess;
@@ -1863,6 +1976,16 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     if (!pid) { err = "no se pudo arrancar " + motor_exe; return false; }
     poner_aviso("");
     motor_pid = pid;
+    std::thread([pid, vez] {
+        bool contesto = false;
+        for (;;) {
+            siginfo_t s{};
+            if (waitid(P_PID, static_cast<id_t>(pid), &s, WEXITED | WNOHANG | WNOWAIT) != 0) return;  // ya lo recogió quien lo paró
+            if (s.si_pid == pid) { motor_termino(vez, s.si_status, contesto); return; }
+            if (!contesto && motor_vez == vez && estado_motor() != "null") contesto = true;
+            Sleep(1000);
+        }
+    }).detach();
 #endif
     std::printf("[motor de «%s» arrancado: %s %s]\n", M.nombre.c_str(), motor_exe.c_str(), args.c_str());
     // en cuanto responda, se le prepara el sistema con la memoria
@@ -4192,10 +4315,12 @@ static void atender(SOCKET c) {
         const std::string mot = ocupado ? "null" : estado_motor();
         const std::string ah = aviso_huella(mot);
         std::lock_guard<std::mutex> g(m_datos);
-        responder(c, 200, JSON, "{\"motor\":" + mot + ",\"aviso_motor\":" + jstr(leer_aviso()) + ",\"aviso_huella\":" + jstr(ah) + ",\"ocupado\":" + (ocupado ? "true" : "false") + ",\"memoria\":" + std::to_string(memoria.size()) +
+        responder(c, 200, JSON, "{\"motor\":" + mot + ",\"aviso_motor\":" + jstr(leer_aviso()) + ",\"motor_caido\":" + (motor_caido ? "true" : "false") + ",\"aviso_huella\":" + jstr(ah) + ",\"ocupado\":" + (ocupado ? "true" : "false") + ",\"memoria\":" + std::to_string(memoria.size()) +
                                     ",\"platicas\":" + std::to_string(platicas.size()) + ",\"espacio\":" + jstr(ruta_u8(fs::absolute(dir_espacio()))) +
                                     ",\"biblioteca\":" + jstr(ruta_u8(fs::absolute(dir_biblioteca()))) + ",\"modelo\":" + jstr(nombre_activo()) +
                                     ",\"sello\":" + jstr(sello_estado) + ",\"aviso_sello\":" + jstr(sello_aviso) + "}");
+    } else if (pt.metodo == "GET" && pt.ruta == "/api/motor/arranque") {  // docs/125: lo que dijo el motor al cargar (DIAGNOSTICO.cmd)
+        responder(c, 200, TXT, leer_lineas());
     } else if (pt.metodo == "GET" && pt.ruta == "/api/platicas") {
         std::lock_guard<std::mutex> g(m_datos);
         std::vector<const Platica*> v;
@@ -4978,7 +5103,7 @@ int main(int argc, char** argv) {
         std::string ultimo;
         for (;;) {
             Sleep(15000);
-            if (leer_aviso().empty()) { ultimo.clear(); continue; }
+            if (leer_aviso().empty() || motor_caido) { ultimo.clear(); continue; }
             std::lock_guard<std::mutex> arranque(m_arranque);
             if (leer_aviso().empty() || estado_motor() != "null") continue;
             ModeloCat M;

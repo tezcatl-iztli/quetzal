@@ -686,7 +686,7 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
     try {
       const e = await (await fetch("/api/estado", { cache: "no-store" })).json();
       if (e.modelo) $("subtitulo").textContent = `Yóllotl Quetzalcoatl · ${e.modelo} · en este equipo, sin internet`;
-      if (!e.motor && e.aviso_motor && !e.ocupado) { marcar("mal", ""); $("estadoTxt").textContent = e.aviso_motor + " (se vuelve a intentar solo cada 15 s)"; return; }  // docs/70: el agente de equipo dijo «aquí no»
+      if (!e.motor && e.aviso_motor && !e.ocupado) { marcar("mal", ""); $("estadoTxt").textContent = e.aviso_motor + (e.motor_caido ? "" : " (se vuelve a intentar solo cada 15 s)"); return; }  // docs/70: el agente de equipo dijo «aquí no»
       if (!e.motor) { marcar(e.ocupado ? "ocupado" : "mal", e.ocupado ? "Quetzal está ocupado" : "el motor no responde todavía (¿se está cargando?)"); return; }
       if (e.aviso_huella) marcar("mal", "listo, pero " + esc(e.aviso_huella));  // docs/106 (A3): la huella de arranque no es la del catálogo
       else marcar("listo", "listo");

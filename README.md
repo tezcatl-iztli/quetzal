@@ -1,4 +1,4 @@
-> **Primer Core de aceleración de inteligencia artificial en México**
+> **Primer Core de aceleración de inteligencia artificial independiente en México**
 
 # Quetzal
 
@@ -25,7 +25,7 @@ irm https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.ps1 | 
 
 **O con el ratón**
 
-1. Descarga [el ZIP de Quetzal](https://github.com/tezcatl-iztli/quetzal/archive/refs/heads/main.zip).
+1. Descarga [el ZIP de Quetzal para Windows](https://github.com/tezcatl-iztli/quetzal/releases/latest/download/Quetzal-Windows.zip).
 2. Púlsalo con el botón derecho y elige **Extraer todo**.
 3. En la carpeta que aparece, haz doble clic en **INSTALAR**.
 
@@ -92,13 +92,15 @@ Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se m
 
 ## Qué hace el instalador
 
+El ZIP de Windows de cada versión trae los programas de Quetzal ya compilados desde este código, y salta los pasos 1 y 2 salvo la comprobación del equipo. Desde el código:
+
 1. **El compilador.** Si no hay g++, en Windows descarga [WinLibs](https://winlibs.com/) (GCC con UCRT), comprueba su SHA-256 y lo deja en `compilador\`, sin instalar nada en el sistema. En Linux lo instala con el gestor de paquetes, que pide tu contraseña.
 2. **La compilación**, en `build\`. Después comprueba que el equipo puede con el modelo, antes de descargarlo.
 3. **Los pesos** (43,6 GB), desde Hugging Face, comprobando el CRC32C de cada archivo.
 
 Con `-SinDescargar` (en Linux, `SIN_DESCARGAR=1`), `quetzal.ps1` no descarga nada y dice qué falta.
 
-**Este repositorio no contiene código ni binarios ajenos**: sólo las ligas oficiales, en [`ligas.json`](ligas.json) y en el catálogo del modelo.
+**Ni este repositorio ni el ZIP de Windows traen programas ajenos**: sólo las ligas oficiales, en [`ligas.json`](ligas.json) y en el catálogo del modelo.
 
 ## Compilar aparte
 

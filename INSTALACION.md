@@ -47,7 +47,15 @@ irm https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.ps1 | 
 
 **El antivirus borra o detiene `qwen4.exe` o `quetzal_web.exe`.** Son programas recién compilados en tu equipo y el antivirus no los conoce. Permite la carpeta de Quetzal en tu antivirus y vuelve a abrir INSTALAR.
 
-**La página se abre pero no contesta.** El modelo tarda unos 2 minutos en cargar desde un SSD, y más desde un disco lento.
+**La página se abre pero el modelo no responde.** Tarda unos 2 minutos en cargar desde un SSD, y más desde un disco lento. Si pasa de ahí:
+
+1. Con Quetzal abierto, haz doble clic en **DIAGNOSTICO**, en la carpeta de Quetzal.
+2. En el escritorio queda `Quetzal_diagnostico.txt`. Dice qué equipo es, si los archivos están completos, la velocidad del disco y qué dijo el motor. No lleva tus pláticas y no se envía solo.
+3. Míralo y pégalo en [Issues](https://github.com/tezcatl-iztli/quetzal/issues).
+
+Si el motor se cae al cargar con los ajustes automáticos, Quetzal lo intenta otra vez con la configuración básica. Si tampoco puede, la página dice la causa.
+
+**Pusiste una versión nueva encima de la anterior.** Vuelve a abrir INSTALAR: Quetzal prepara otra vez los programas y conserva el modelo y tus pláticas.
 
 **Escribe muy despacio.** Cierra los programas que más memoria usen. Con 8 GB, lo normal son de 1 a 4 palabras o trozos de palabra por segundo.
 

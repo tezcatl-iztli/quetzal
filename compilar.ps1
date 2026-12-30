@@ -65,6 +65,7 @@ if ($ucrt -like '*\ucrt64\bin') {  # MSYS2: la interfaz y los conectores, con mi
 }
 Write-Output "compilador: $ucrt"
 New-Item -ItemType Directory -Force build, build\conectores | Out-Null
+if (Test-Path build\version.txt) { Remove-Item build\version.txt }  # se vuelve a poner cuando todo haya compilado
 $base = $env:PATH
 function Compilar-Con([string]$bin, [string]$que, [string[]]$args_) {
     $env:PATH = "$bin;$base"
@@ -96,4 +97,5 @@ foreach ($c in 'calculadora', 'nexlang', 'web') {
     Copy-Item "conectores\$c\conector.json", "conectores\$c\pruebas.jsonl", "build\conectores\$c.exe" $d
     Write-Output "conector $c instalado en $d (sin aprobar)"
 }
+[IO.File]::WriteAllText((Join-Path $PSScriptRoot 'build\version.txt'), (& (Join-Path $PSScriptRoot 'herramientas\version_codigo.ps1')))
 Write-Output 'listo: build\qwen4.exe, build\quetzal_web.exe, build\agente.exe. Arranca con quetzal.ps1'

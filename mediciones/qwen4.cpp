@@ -7247,6 +7247,8 @@ static std::vector<std::string> argumentos_utf8() {
 #endif
 
 int main(int argc, char** argv) {
+    // docs/125: la interfaz lee lo que escribe el servidor; sin esto, si el motor se cae se pierden las últimas líneas
+    if (argc > 1 && std::strcmp(argv[1], "servidor") == 0) std::setvbuf(stdout, nullptr, _IONBF, 0);
     // la piscina de hilos espera girando 500 µs por defecto; aquí, con lecturas del disco en otros hilos, 50 µs es
     // mejor (docs/18: 6,35 → 5,21 s por token). Se respeta NG_ESPERA_US si viene dada.
     if (!std::getenv("NG_ESPERA_US")) _putenv_s("NG_ESPERA_US", "50");

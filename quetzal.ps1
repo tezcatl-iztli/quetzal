@@ -14,8 +14,9 @@
 #   --ram-elastica si (el motor toma la RAM que sobra y la devuelve cuando otro programa la necesita). -SinDinamico lo quita.
 #   -Dinamico se sigue aceptando: ya no hace falta.
 # -Instalar (lo usa INSTALAR.cmd): pone en el escritorio los accesos «Quetzal» y «Cerrar Quetzal», una sola vez.
+# -Diagnostico (lo usa DIAGNOSTICO.cmd): escribe en el escritorio un texto con lo que hace falta para saber por qué falla.
 # -Cerrar (lo usa CERRAR.cmd): cierra el motor y la interfaz de esta carpeta. No borra nada.
-param([string]$Pesos = '', [int]$Puerto = 7373, [int]$PuertoMotor = 7374, [switch]$SinDescargar, [switch]$Dinamico, [switch]$SinDinamico, [switch]$Instalar, [switch]$Cerrar)
+param([string]$Pesos = '', [int]$Puerto = 7373, [int]$PuertoMotor = 7374, [switch]$SinDescargar, [switch]$Dinamico, [switch]$SinDinamico, [switch]$Instalar, [switch]$Cerrar, [switch]$Diagnostico)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Test-Url([string]$u) { try { Invoke-WebRequest $u -UseBasicParsing -TimeoutSec 3 | Out-Null; return $true } catch { return $false } }
@@ -47,18 +48,80 @@ if ($Pesos -ne [IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'modelos\qwen4'))
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'quetzal_datos\catalogo_local.json'), $texto, (New-Object Text.UTF8Encoding $false))
     $catalogo = 'quetzal_datos\catalogo_local.json'
 }
-if (-not ((Test-Path $motor) -and (Test-Path $web))) {
-    # antes de empezar: una carpeta que se sincroniza o sin sitio daría el problema horas después
+if ($Diagnostico) {
+    # Un texto para mandar cuando algo falla. No lleva pláticas ni memoria, y la carpeta del usuario sale como %USERPROFILE%.
+    $sal = New-Object Collections.Generic.List[string]
+    function Add-Dato([string]$x) { $x = $x.Replace($env:USERPROFILE, '%USERPROFILE%').Replace($env:USERPROFILE.Replace('\', '\\'), '%USERPROFILE%'); $sal.Add($x); Write-Host $x }
+    function Get-Texto([string]$u, [int]$s = 10) { [Text.Encoding]::UTF8.GetString((Invoke-WebRequest $u -UseBasicParsing -TimeoutSec $s).RawContentStream.ToArray()) }
+    Add-Dato "DIAGNÓSTICO DE QUETZAL  $(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+    $o = Get-CimInstance Win32_OperatingSystem; $c = Get-CimInstance Win32_Processor | Select-Object -First 1
+    Add-Dato "Windows: $($o.Caption) $($o.Version) $($o.OSArchitecture)"
+    Add-Dato "procesador: $($c.Name.Trim()), $($c.NumberOfCores) núcleos, $($c.NumberOfLogicalProcessors) hilos"
+    Add-Dato ("RAM: {0:N1} GB, libre {1:N1}; memoria virtual {2:N1} GB, libre {3:N1}" -f ($o.TotalVisibleMemorySize / 1MB), ($o.FreePhysicalMemory / 1MB), ($o.TotalVirtualMemorySize / 1MB), ($o.FreeVirtualMemory / 1MB))
+    Get-CimInstance Win32_VideoController | ForEach-Object { Add-Dato "video: $($_.Name)" }
+    try { Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | ForEach-Object { Add-Dato "antivirus: $($_.displayName)" } } catch {}
+    Add-Dato ("carpeta: {0}; libres {1:N0} GB" -f $PSScriptRoot, ((New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Pesos))).AvailableFreeSpace / 1e9))
+    $vb = if (Test-Path build\version.txt) { [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build\version.txt')) } else { 'ninguna' }
+    Add-Dato "versión compilada: $vb; código: $(& (Join-Path $PSScriptRoot 'herramientas\version_codigo.ps1'))"
+    foreach ($x in $motor, $web) { Add-Dato "$(Split-Path -Leaf $x): $(if (Test-Path $x) { "$((Get-Item $x).Length) bytes" } else { 'NO ESTÁ' })" }
+    if (Test-Path $web) { [Console]::OutputEncoding = [Text.Encoding]::UTF8; & $web --equipo $PSScriptRoot | ForEach-Object { Add-Dato "equipo: $_" } }
+    $malos = 0
+    foreach ($a in (ConvertFrom-Json $texto).modelos[0].archivos) { $r = Join-Path $Pesos $a.nombre; $n = if (Test-Path -LiteralPath $r) { (Get-Item -LiteralPath $r).Length } else { -1 }; if ($n -ne $a.bytes) { $malos++; Add-Dato "PESOS: $($a.nombre) $(if ($n -lt 0) { 'no está' } else { "mide $n y debe medir $($a.bytes)" })" } }
+    if (-not $malos) { Add-Dato 'pesos: todos, con su tamaño' }
+    $g = Join-Path $Pesos 'expertos_q4_lloyd.q4e'
+    if (Test-Path -LiteralPath $g) {  # como lee el motor: trozos de 2 MB repartidos, sin la caché de Windows
+        try {
+            $f = New-Object IO.FileStream ($g, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read, 4096, [IO.FileOptions]0x20000000); $b = New-Object byte[] 2097152; $cr = [Diagnostics.Stopwatch]::StartNew(); $k = 0
+            while ($k -lt 128 -and $cr.Elapsed.TotalSeconds -lt 15) { [void]$f.Seek(2097152L * ((7919L * $k) % [long][Math]::Floor($f.Length / 2097152)), 'Begin'); [void]$f.Read($b, 0, $b.Length); $k++ }
+            $f.Close(); Add-Dato ("disco: {0:N0} MB/s en trozos de 2 MB (un SSD suele pasar de 400)" -f (2.097152 * $k / $cr.Elapsed.TotalSeconds))
+        } catch { Add-Dato "disco: no se pudo medir ($($_.Exception.Message))" }
+    }
+    Get-Process quetzal_web, qwen4 -ErrorAction SilentlyContinue | ForEach-Object { Add-Dato "abierto: $($_.Path) ($([int]($_.WorkingSet64 / 1MB)) MB)" }
+    $viva = Test-Url "http://127.0.0.1:$Puerto/api/estado"
+    if (-not $viva) { Add-Dato 'la interfaz no está abierta: abre Quetzal, espera a que falle y repite DIAGNOSTICO sin cerrarlo' }
+    else {
+        try {
+            $e = ConvertFrom-Json (Get-Texto "http://127.0.0.1:$Puerto/api/estado"); $cr = [Diagnostics.Stopwatch]::StartNew()
+            if ($e.ocupado) { Write-Host 'Quetzal está ocupado (al abrirse se prepara durante un rato). Se espera hasta 5 minutos...' }
+            while ($e.ocupado -and $cr.Elapsed.TotalSeconds -lt 300) { Start-Sleep -Seconds 2; $e = ConvertFrom-Json (Get-Texto "http://127.0.0.1:$Puerto/api/estado") }
+            if ($cr.Elapsed.TotalSeconds -gt 3) { Add-Dato ("estuvo ocupado {0:N0} s" -f $cr.Elapsed.TotalSeconds) }
+            Add-Dato "aviso: $($e.aviso_motor)"; Add-Dato "motor: $(if ($e.motor) { ConvertTo-Json $e.motor -Compress -Depth 6 } else { 'no contesta' }); ocupado: $($e.ocupado)" } catch { Add-Dato "estado: $($_.Exception.Message)" }
+        try { Add-Dato "lo que dijo el motor al cargar:`r`n$(Get-Texto "http://127.0.0.1:$Puerto/api/motor/arranque")" } catch { Add-Dato 'arranque: esta interfaz es de una versión anterior' }
+        if ($e.motor) {
+            Write-Host 'Se le hace una pregunta corta (hasta 3 minutos)...'
+            $cr = [Diagnostics.Stopwatch]::StartNew()
+            try { $r = Invoke-WebRequest "http://127.0.0.1:$PuertoMotor/api/completar" -Method Post -Body ([Text.Encoding]::UTF8.GetBytes('{"mensajes":[{"rol":"user","texto":"Di hola."}],"max":8}')) -ContentType 'application/json' -UseBasicParsing -TimeoutSec 180; Add-Dato ("respuesta de prueba en {0:N0} s: {1}" -f $cr.Elapsed.TotalSeconds, [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray())) } catch { Add-Dato ("sin respuesta tras {0:N0} s: {1}" -f $cr.Elapsed.TotalSeconds, $_.Exception.Message) }
+        }
+    }
+    $esc = if ($env:QUETZAL_ESCRITORIO) { $env:QUETZAL_ESCRITORIO } else { [Environment]::GetFolderPath('Desktop') }
+    $f = Join-Path $esc 'Quetzal_diagnostico.txt'
+    [IO.File]::WriteAllLines($f, $sal, (New-Object Text.UTF8Encoding $true)); Write-Host "`nQuedó en el escritorio: Quetzal_diagnostico.txt. Míralo y mándalo tú; Quetzal no lo envía."
+    exit 0
+}
+$otro = Get-Process quetzal_web -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -ne $web } | Select-Object -First 1
+if ($otro -and (Test-Url "http://127.0.0.1:$Puerto/api/estado")) { Write-Host "Hay otro Quetzal abierto, en $(Split-Path -Parent (Split-Path -Parent $otro.Path)).`nCiérralo (CERRAR.cmd de esa carpeta) y vuelve a abrir éste."; exit 1 }
+# ¿lo compilado es de este código? Si se puso encima una versión nueva, los programas de antes no entienden las opciones de ahora
+$compilado = (Test-Path $motor) -and (Test-Path $web)
+if ($compilado -and (-not (Test-Path build\version.txt) -or [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'build\version.txt')) -ne (& (Join-Path $PSScriptRoot 'herramientas\version_codigo.ps1')))) {
+    Write-Host 'Hay una versión nueva del programa: se prepara otra vez. El modelo descargado y tus pláticas se conservan.'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Cerrar
+    $compilado = $false
+}
+# antes de empezar: una carpeta que se sincroniza o sin sitio daría el problema horas después
+$hacen = if ($compilado) { 0 } else { 2GB }  # el compilador y lo compilado
+foreach ($a in (ConvertFrom-Json $texto).modelos[0].archivos) { $r = Join-Path $Pesos $a.nombre; if (Test-Path -LiteralPath $r) { continue }; $hacen += [long]$a.bytes; if (Test-Path -LiteralPath "$r.parte") { $hacen -= (Get-Item -LiteralPath "$r.parte").Length } }
+if ($hacen -gt 0 -and -not $SinDescargar) {
     if ($env:OneDrive -and "$Pesos\".StartsWith("$($env:OneDrive)\", [StringComparison]::OrdinalIgnoreCase)) { Write-Host "Esta carpeta está dentro de OneDrive, que intentaría subir 44 GB a internet.`nMueve la carpeta de Quetzal a otro sitio (por ejemplo, C:\Quetzal) y vuelve a abrir INSTALAR."; exit 1 }
-    $hacen = 2GB  # el compilador y lo compilado
-    foreach ($a in (ConvertFrom-Json $texto).modelos[0].archivos) { $r = Join-Path $Pesos $a.nombre; if (Test-Path -LiteralPath $r) { continue }; $hacen += [long]$a.bytes; if (Test-Path -LiteralPath "$r.parte") { $hacen -= (Get-Item -LiteralPath "$r.parte").Length } }
     $hay = (New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($Pesos))).AvailableFreeSpace
     if ($hay -lt $hacen) { Write-Host ("Hacen falta {0:N0} GB libres en el disco {1} y hay {2:N0}.`nLibera espacio o mueve la carpeta de Quetzal a otro disco, y vuelve a abrir INSTALAR." -f ($hacen / 1e9), [IO.Path]::GetPathRoot($Pesos), ($hay / 1e9)); exit 1 }
+}
+if (-not $compilado) {
     Write-Host "`nPASO 1 de 3: preparar el programa (unos 5 minutos; si falta el compilador, algo más)"
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'compilar.ps1')); if ($SinDescargar) { $a += '-SinDescargar' }
     & powershell @a
     if ($LASTEXITCODE -ne 0) { Write-Host 'No se pudo compilar (el motivo está arriba).'; exit 1 }
 }
+Get-ChildItem build -Filter *.exe -Recurse | Unblock-File  # los programas del ZIP que acabas de aprobar al abrir INSTALAR
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $equipo = & $web --equipo $PSScriptRoot
 if ($LASTEXITCODE -eq 1) { Write-Host "`nEste equipo no puede con Quetzal. No se descargan los pesos."; $equipo | ForEach-Object { Write-Host "  $_" }; exit 1 }
@@ -124,9 +187,16 @@ if ($M.faltan -gt 0) {
     Send-Modelo 'elegir' $M.id
 }
 Write-Host "`nPASO 3 de 3: cargar el modelo (unos 2 minutos en un SSD; desde un disco USB puede pasar de 20)..."
-$listo = $false; $fin = (Get-Date).AddMinutes(10)
-while (-not $listo -and (Get-Date) -lt $fin) { $listo = Test-Url "http://127.0.0.1:$PuertoMotor/api/estado"; if (-not $listo) { Start-Sleep -Seconds 1 } }
-if (-not $listo) { Write-Host 'El motor todavía no contesta. Puede seguir cargando: mira su ventana (qwen4.exe) para ver por dónde va o si dio un error.' }
+$listo = $false; $fin = (Get-Date).AddMinutes(10); $dicho = ''
+while (-not $listo -and (Get-Date) -lt $fin) {
+    $listo = Test-Url "http://127.0.0.1:$PuertoMotor/api/estado"
+    if ($listo) { break }
+    try { $e = ConvertFrom-Json ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest ($url + 'api/estado') -UseBasicParsing -TimeoutSec 5).RawContentStream.ToArray())) } catch { $e = $null }
+    if ($e -and $e.aviso_motor -and $e.aviso_motor -ne $dicho) { $dicho = $e.aviso_motor; Write-Host $dicho }
+    if ($e -and $e.motor_caido -and $e.aviso_motor) { exit 1 }
+    Start-Sleep -Seconds 1
+}
+if (-not $listo) { Write-Host 'El motor todavía no contesta. Puede seguir cargando si el disco es lento. Si no arranca, abre DIAGNOSTICO.cmd en la carpeta de Quetzal.' }
 Start-Process $url
 Write-Host "Quetzal está abierto en tu navegador: $url"
 Write-Host 'Las dos ventanas minimizadas (quetzal_web y qwen4) son el programa: déjalas abiertas mientras lo uses. Ésta ya puedes cerrarla.'

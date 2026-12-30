@@ -12,7 +12,9 @@
 #   sh quetzal.sh --sin-dinamico   de serie se acopla al equipo (si la RAM alcanza, los pesos con más calidad; y el motor toma y
 #                              devuelve RAM en marcha); esto lo quita. «--dinamico» se sigue aceptando: ya no hace falta
 cd "$(dirname "$0")" || exit 1
-[ -x build/quetzal_web ] && [ -x build/qwen4 ] || sh compilar.sh || exit 1
+# si se puso encima una versión nueva, lo compilado antes no entiende las opciones de ahora: se vuelve a compilar
+V=$(find familias interfaz mediciones nucleo piezas -type f \( -name "*.cpp" -o -name "*.hpp" -o -name "*.h" -o -name "*.inc" \) | LC_ALL=C sort | xargs cat | cksum)
+[ -x build/quetzal_web ] && [ -x build/qwen4 ] && [ "$(cat build/version.txt 2> /dev/null)" = "$V" ] || { sh compilar.sh && echo "$V" > build/version.txt; } || exit 1
 # ¿puede este equipo? (antes de descargar 43,6 GB)
 E=$(build/quetzal_web --equipo .) || { echo "este equipo no puede con Quetzal; no se descargan los pesos:"; echo "$E"; exit 1; }
 

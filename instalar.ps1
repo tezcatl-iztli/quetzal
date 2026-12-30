@@ -1,11 +1,11 @@
 # Quetzal - instalar.ps1: instala Quetzal en Windows con un solo comando (pegado en PowerShell):
 #   irm https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.ps1 | iex
-# Descarga el codigo de este repositorio, lo deja en la carpeta Quetzal y abre INSTALAR.cmd, que hace el resto.
+# Descarga la ultima version de Quetzal para Windows (programas ya compilados y su codigo), la deja en la carpeta Quetzal y abre INSTALAR.cmd, que hace el resto.
 # No pide permisos de administrador. Otra carpeta: $env:QUETZAL_CARPETA = 'D:\Quetzal' antes del comando.
 # Va sin acentos y sin BOM a proposito: asi se lee igual pegado en PowerShell que como archivo.
 function Install-Quetzal {
     $ErrorActionPreference = 'Stop'
-    $zipUrl = if ($env:QUETZAL_ZIP) { $env:QUETZAL_ZIP } else { 'https://github.com/tezcatl-iztli/quetzal/archive/refs/heads/main.zip' }
+    $zipUrl = if ($env:QUETZAL_ZIP) { $env:QUETZAL_ZIP } else { 'https://github.com/tezcatl-iztli/quetzal/releases/latest/download/Quetzal-Windows.zip' }
     if (-not [Environment]::Is64BitOperatingSystem) { Write-Host 'Quetzal necesita Windows de 64 bits.'; return }
     $destino = $env:QUETZAL_CARPETA
     if (-not $destino) {
