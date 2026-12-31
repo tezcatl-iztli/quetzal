@@ -118,6 +118,14 @@ inline Clase clasificar(const Zonas& Z, const std::string& ruta) {
     return no("fuera de las zonas permitidas (la carpeta personal del usuario)");
 }
 
+// docs/129: lo que se ejecuta solo o por su nombre (lo oculto, como .bashrc o .git, ya está prohibido). Como en Windows: tarjeta cada vez.
+inline std::string corre_solo(const std::wstring& ruta) {
+    const std::string f = a_utf8(ruta) + "/";
+    const size_t i = f.rfind("/home/", 0) == 0 ? f.find('/', 6) : f.rfind("/root/", 0) == 0 ? 5 : std::string::npos;
+    if (i != std::string::npos && f.compare(i, 5, "/bin/") == 0) return "es una orden: se ejecuta por su nombre";
+    return {};
+}
+
 struct Archivo {
     std::wstring ruta;
     bool declarado = false, marcador = false;  // marcador: no existía
@@ -221,6 +229,14 @@ public:
         }
         estado = "preparada";
         return guardar(error);
+    }
+    // docs/129: de lo que se puede escribir, lo que se ejecuta solo («  ruta: cuándo» por línea); vacío si nada
+    std::string avisos_solos() const {
+        std::string s;
+        const auto ver = [&](const std::wstring& r) { if (const std::string c = corre_solo(r); !c.empty()) s += "  " + a_utf8(r) + ": " + c + "\n"; };
+        for (const auto& A : archivos) if (A.declarado) ver(A.ruta);
+        for (const auto& K : carpetas) ver(K.ruta);
+        return s;
     }
     std::string resumen() const {  // para la tarjeta
         std::string s;

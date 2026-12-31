@@ -142,14 +142,17 @@ int main() {
         v.activa = true;
         ver(v.abrir(e8, a8, &err) && poner_t(v, "6") && v.verificar(&err, true), "transacciones: un asiento cortado se aparta y el registro sigue sirviendo");
     }
-    {  // docs/129: lo que se ejecuta solo no lo toca el agente (sólo se clasifica: no se escribe nada en el perfil)
+    {  // docs/129: lo que se ejecuta solo se puede cambiar, pero se reconoce para avisarlo (sólo se clasifica: no se escribe en el perfil)
         const std::wstring p = fs::path(std::getenv("USERPROFILE")).wstring();
         const auto Z = huella::zonas_por_defecto((base / "trabajo").wstring(), (base / "programa").wstring(), (base / "datos").wstring());
-        const auto zona = [&](const wchar_t* s) { return huella::clasificar(Z, puntos::u8(p + L"\\" + s)).zona; };
+        const auto zona = [&](const wchar_t* s) { return huella::clasificar(Z, puntos::u8(p + L"\\" + s)); };
         for (const wchar_t* s : {L"Documents\\WindowsPowerShell\\profile.ps1", L"Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1", L"OneDrive\\Documentos\\WindowsPowerShell\\Modules\\x\\x.psm1",
-                                 L"documents\\windowspowershell", L"AppData\\Local\\Programs\\x\\x.exe", L"AppData\\Roaming\\npm\\x.cmd", L"AppData\\Roaming\\Code\\User\\settings.json", L".vscode\\extensions\\x.js"})
-            ver(zona(s) == huella::Zona::prohibida, ("zonas: prohibida " + puntos::u8(s)).c_str());
-        ver(zona(L"Documents\\cartas\\uno.txt") == huella::Zona::usuario && zona(L"Documents\\apuntes\\PowerShell\\uno.txt") == huella::Zona::usuario, "zonas: los documentos del usuario siguen permitidos");
+                                 L"documents\\windowspowershell", L"AppData\\Local\\Programs\\x\\x.exe", L"AppData\\Roaming\\npm\\x.cmd", L"AppData\\Roaming\\Code\\User\\settings.json", L".vscode\\extensions\\x.js", L"proyecto\\.git\\hooks\\pre-commit"}) {
+            const auto C = zona(s);
+            ver(C.zona == huella::Zona::usuario && !huella::corre_solo(C.final).empty(), ("se ejecuta solo: " + puntos::u8(s)).c_str());
+        }
+        for (const wchar_t* s : {L"Documents\\cartas\\uno.txt", L"Documents\\apuntes\\PowerShell\\uno.txt", L"Documents\\codigo\\uno.ps1"}) ver(huella::corre_solo(zona(s).final).empty(), ("sin aviso: " + puntos::u8(s)).c_str());
+        for (const wchar_t* s : {L"AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.cmd", L".ssh\\config", L".gitconfig"}) ver(zona(s).zona == huella::Zona::prohibida, ("sigue prohibido: " + puntos::u8(s)).c_str());
     }
     std::printf("%d bien, %d mal\n", bien, mal);
     return mal != 0;

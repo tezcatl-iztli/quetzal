@@ -103,8 +103,7 @@ inline Zonas zonas_por_defecto(const std::wstring& espacio, const std::wstring& 
     if (!perfil.empty())  // credenciales, claves, navegadores y la configuración del sistema del usuario
         for (const wchar_t* s : {L"AppData\\Roaming\\Microsoft", L"AppData\\Local\\Microsoft", L"AppData\\Local\\Packages", L"AppData\\Roaming\\Mozilla", L"AppData\\Local\\Google",
                                  L"AppData\\Local\\BraveSoftware", L".ssh", L".gnupg", L".aws", L".azure", L".kube", L".docker", L".git-credentials", L".gitconfig",
-                                 L"AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", L"NTUSER.DAT",
-                                 L"AppData\\Local\\Programs", L"AppData\\Roaming\\npm", L"AppData\\Roaming\\Code", L".vscode"})  // docs/129: lo que se ejecuta solo o por su nombre
+                                 L"AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", L"NTUSER.DAT"})
             Z.prohibidas.push_back(perfil + L"\\" + s);
     return Z;
 }
@@ -160,12 +159,6 @@ inline Clase clasificar(const Zonas& Z, const std::string& ruta_u8) {
             return no("el volumen no es NTFS (sin listas de acceso no hay protección)");
     }
     if (!Z.espacio.empty() && cuelga(f, Z.espacio)) { C.zona = Zona::trabajo; return C; }
-    {  // docs/129: el perfil de PowerShell corre solo al abrirlo, y Documentos puede estar en OneDrive: se mira por nombre
-        std::wstring antes;
-        std::wstringstream s(minus(f));
-        for (std::wstring c; std::getline(s, c, L'\\'); antes = c)
-            if ((c == L"windowspowershell" || c == L"powershell") && (antes == L"documents" || antes == L"documentos")) return no("es la carpeta del perfil de PowerShell, que se ejecuta sola");
-    }
     for (const auto& p : Z.prohibidas)
         if (cuelga(f, p)) return no("zona prohibida (sistema, programas, otros usuarios, credenciales o el propio Quetzal)");
     for (const auto& p : Z.permitidas)
@@ -194,6 +187,25 @@ inline bool es_oculto(const Zonas& Z, const std::wstring& final) {
         }
     }
     return false;
+}
+
+// docs/129: lugares del usuario que se ejecutan solos o por su nombre. No se prohíben: la interfaz pide tarjeta CADA vez y lo avisa.
+// Devuelve cuándo se ejecuta, o vacío.
+inline std::string corre_solo(const std::wstring& ruta) {
+    const std::wstring f = minus(ruta) + L"\\";
+    static const struct { const wchar_t* donde; const char* cuando; } L[] = {
+        {L"\\documents\\windowspowershell\\", "PowerShell lo ejecuta al abrirse"}, {L"\\documentos\\windowspowershell\\", "PowerShell lo ejecuta al abrirse"},
+        {L"\\documents\\powershell\\", "PowerShell lo ejecuta al abrirse"}, {L"\\documentos\\powershell\\", "PowerShell lo ejecuta al abrirse"},
+        {L"\\appdata\\local\\programs\\", "es de un programa instalado"}, {L"\\scoop\\", "es de un programa instalado"},
+        {L"\\appdata\\roaming\\npm\\", "es una orden de npm: se ejecuta por su nombre"}, {L"\\.cargo\\bin\\", "es una orden: se ejecuta por su nombre"},
+        {L"\\go\\bin\\", "es una orden: se ejecuta por su nombre"}, {L"\\.local\\bin\\", "es una orden: se ejecuta por su nombre"},
+        {L"\\appdata\\roaming\\python\\", "Python puede ejecutarlo al arrancar"},
+        {L"\\appdata\\roaming\\code\\", "VS Code lo usa al abrirse"}, {L"\\.vscode\\", "VS Code lo usa al abrirse"},
+        {L"\\appdata\\roaming\\cursor\\", "Cursor lo usa al abrirse"}, {L"\\.cursor\\", "Cursor lo usa al abrirse"},
+        {L"\\.git\\", "Git puede ejecutarlo en ese proyecto"}};
+    for (const auto& x : L)
+        if (f.find(x.donde) != std::wstring::npos) return x.cuando;
+    return {};
 }
 
 // ----------------------------------------------------------------------------- etiquetas exactas
@@ -378,6 +390,14 @@ public:
         estado = "preparada";
         guardar();
         return true;
+    }
+    // docs/129: de lo que se puede escribir, lo que se ejecuta solo («  ruta: cuándo» por línea); vacío si nada
+    std::string avisos_solos() const {
+        std::string s;
+        const auto ver = [&](const std::wstring& r) { if (const std::string c = corre_solo(r); !c.empty()) s += "  " + a_utf8(r) + ": " + c + "\n"; };
+        for (const auto& A : archivos) if (A.declarado) ver(A.ruta);
+        for (const auto& K : carpetas) ver(K.ruta);
+        return s;
     }
     // Para la tarjeta: qué se abre y cómo se deshace.
     std::string resumen() const {

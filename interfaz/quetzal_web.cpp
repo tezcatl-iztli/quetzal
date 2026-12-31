@@ -3852,7 +3852,7 @@ static void bucle_agente(SOCKET c, const std::string& pid, bool agente, const Me
             const auto K = huella::clasificar(Z, r);
             if (K.carpeta) err = "«" + r + "» es una carpeta.";
 #ifdef _WIN32
-            else if (K.zona == huella::Zona::usuario && huella::es_oculto(Z, K.final)) err = "«" + r + "»: es algo oculto (configuración, claves, arranque de programas…).";
+            else if (K.zona == huella::Zona::usuario && huella::es_oculto(Z, K.final) && huella::corre_solo(K.final).empty()) err = "«" + r + "»: es algo oculto (configuración, claves, arranque de programas…).";
             else if (K.zona == huella::Zona::trabajo) err = "«" + r + "» no es una ruta válida (" + ng::piezas::trans::ruta_dentro(espacio_abs(), L.arg("ruta")).motivo + ").";
 #endif
             if (!err.empty() || !hu->preparar(ho, Z, {r}, (fs::absolute(O.datos, ec) / L"deshacer_fuera").wstring(), err)) directa = "No se escribió: " + err, pedir = false, hu.reset();
@@ -3887,6 +3887,12 @@ static void bucle_agente(SOCKET c, const std::string& pid, bool agente, const Me
                                               (hu->lecturas.empty() ? "" : "\nY puede LEER fuera, sin cambiarlo:\n" + hu->resumen_lee());
 #endif
             }
+        }
+        // docs/129: lo que se ejecuta solo (perfil de PowerShell, órdenes de npm, VS Code…): se avisa al principio y se pide CADA vez
+        const std::string solos = hu && directa.empty() ? hu->avisos_solos() : "";
+        if (!solos.empty()) {
+            const size_t k = std::min(explica.find('\n'), explica.size());
+            explica.insert(k, "\nATENCIÓN: esto se ejecuta sin que tú abras el archivo. Revisa el cambio antes de aprobarlo:\n" + solos.substr(0, solos.size() - 1));
         }
         ng::monitor::Efecto mascara = efecto_de(L);
         if (O.efectos && L.nombre == "ejecutar_comando") {  // docs/76: se dice qué puede hacer; se pide aprobación igual
@@ -4061,6 +4067,7 @@ static void bucle_agente(SOCKET c, const std::string& pid, bool agente, const Me
             }
             if (!directa.empty()) pedir = false;  // lo negado no llega a tarjeta (no se ejecutaría aunque se aprobara)
         }
+        if (!solos.empty() && directa.empty()) pedir = true, ofrece_platica = false, claves.clear();  // docs/129: ni concedido antes ni «en esta plática»
         ng::monitor::Decision dec;
         if (mon_activo && tr != 2 && directa.empty()) {  // lo que ya se negó (huella prohibida…) no llega a tarjeta
             const bool corta = tr == 1 || es_verificar || L.nombre == "escribir_archivo";
