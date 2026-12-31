@@ -579,7 +579,8 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
   <button class="alFinal" id="alFinal" hidden>↓ Ir al final</button>
 
   <footer>
-    <div class="estado" id="estado"><span class="punto" id="punto"></span><span id="estadoTxt">conectando…</span><span class="contador" id="contador" hidden title="Tokens que el modelo lleva escritos en esta respuesta (contando los de las herramientas)"><b id="contN">0</b><small>tokens</small><small id="contR"></small></span></div>
+    <div class="nota error" id="avisoDatos" hidden></div>
+  <div class="estado" id="estado"><span class="punto" id="punto"></span><span id="estadoTxt">conectando…</span><span class="contador" id="contador" hidden title="Tokens que el modelo lleva escritos en esta respuesta (contando los de las herramientas)"><b id="contN">0</b><small>tokens</small><small id="contR"></small></span></div>
     <div class="cola" id="cola" hidden></div>
     <div class="adjuntos" id="adjuntos"></div>
     <form class="caja" id="form" autocomplete="off">
@@ -682,14 +683,21 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
   function marcar(tipo, html) { $("punto").className = "punto " + tipo; $("estadoTxt").innerHTML = html; }
   const num = (x, d) => Number(x).toLocaleString("es", { minimumFractionDigits: d, maximumFractionDigits: d });
   const tam = (b) => b < 1024 ? b + " B" : b < 1048576 ? num(b / 1024, 1) + " KB" : num(b / 1048576, 1) + " MB";
+  let motorListo = false, estadoT = null;  // docs/128: motorListo = se puede enviar; mientras carga, lo escrito espera en la cola
   async function estado() {
+    clearTimeout(estadoT);  // un solo reloj, aunque estado() se llame desde varios sitios
     try {
       const e = await (await fetch("/api/estado", { cache: "no-store" })).json();
+      motorListo = !!(e.motor || e.ocupado);
+      const av = [e.sin_guardar ? "No se pudo guardar lo último en el disco: revisa si está lleno." : "", e.aviso_sello || ""].filter(Boolean).join(" ");
+      $("avisoDatos").textContent = av; $("avisoDatos").hidden = !av;
       if (e.modelo) $("subtitulo").textContent = `Yóllotl Quetzalcoatl · ${e.modelo} · en este equipo, sin internet`;
       if (!e.motor && e.aviso_motor && !e.ocupado) { marcar("mal", ""); $("estadoTxt").textContent = e.aviso_motor + (e.motor_caido ? "" : " (se vuelve a intentar solo cada 15 s)"); return; }  // docs/70: el agente de equipo dijo «aquí no»
-      if (!e.motor) { marcar(e.ocupado ? "ocupado" : "mal", e.ocupado ? "Quetzal está ocupado" : "el motor no responde todavía (¿se está cargando?)"); return; }
+      // docs/128: cargar tarda de 1 a 20 minutos según el disco y no es un fallo; si el motor se cae, llega aviso_motor (arriba)
+      if (!e.motor) { marcar("ocupado", e.ocupado ? "Quetzal está ocupado (preparándose o respondiendo)" : "cargando el modelo… (de 1 a 5 minutos en un SSD; más en otros discos)"); estadoT = setTimeout(() => { if (!ocupado) estado(); }, 4000); return; }
       if (e.aviso_huella) marcar("mal", "listo, pero " + esc(e.aviso_huella));  // docs/106 (A3): la huella de arranque no es la del catálogo
-      else marcar("listo", "listo");
+      else marcar("listo", e.respaldo ? "listo, con los ajustes básicos (con los de este equipo el motor se cerró al cargar)" : "listo");
+      if (cola.length && !ocupado && !colaQuieta) { const x = cola.shift(); dibujarCola(); enviar(x.t, x.adj); }  // lo escrito mientras cargaba
       const u = e.motor.ultima;
       $("medida").textContent = (u && u.tokens ? `última: ${u.tokens} tokens · ${num(u.s_por_token, 2)} s/token · ` : "") +
         `${e.memoria} recuerdos · ${e.platicas} pláticas`;
@@ -1169,13 +1177,13 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
 
   // ---------- enviar: la respuesta llega como líneas JSON (texto, llamada, resultado, fuentes, nota, fin) ----------
   // ---------- la cola de espera ----------
-  let cola = [], saltar = false;  // saltar: «enviar ahora» detuvo la respuesta para mandar el primero de la cola
+  let cola = [], colaQuieta = false, saltar = false;  // saltar: «enviar ahora» detuvo la respuesta para mandar el primero de la cola
   function dibujarCola() {
     const c = $("cola");
     c.innerHTML = "";
     c.hidden = !cola.length;
     if (!cola.length) return;
-    c.insertAdjacentHTML("beforeend", `<div class="cola-cab">En espera · se ${cola.length > 1 ? "mandan" : "manda"} solo${cola.length > 1 ? "s, en orden," : ""} cuando Quetzal termine</div>`);
+    c.insertAdjacentHTML("beforeend", `<div class="cola-cab">En espera · se ${cola.length > 1 ? "mandan" : "manda"} solo${cola.length > 1 ? "s, en orden," : ""} ${motorListo ? "cuando Quetzal termine" : "cuando el modelo termine de cargar"}</div>`);
     const icono = (id, titulo, clase, fn) => { const b = document.createElement("button"); b.type = "button"; b.title = b.ariaLabel = titulo; if (clase) b.className = clase; b.innerHTML = `<svg class="icono"><use href="#${id}"/></svg>`; b.addEventListener("click", fn); return b; };
     cola.forEach((x, i) => {
       const d = document.createElement("div");
@@ -1201,6 +1209,7 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
   function aLaCola(t) {
     t = (t || "").trim();
     if (!t && !adjuntos.length) return;
+    colaQuieta = false;
     cola.push({ t, adj: adjuntos }); adjuntos = []; dibujarAdjuntos(); dibujarCola();
   }
 
@@ -1234,6 +1243,11 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
         }),
         signal: ctrl.signal,
       });
+      if (resp.status === 503) {  // docs/128: aún carga (o se cayó): no se guardó nada; el mensaje vuelve a la cola
+        motorListo = false; cola.unshift({ t, adj: lista });
+        yo.remove(); turno.partes.closest(".msg").remove();
+        return;
+      }
       if (!resp.ok) throw new Error((await resp.text()).trim() || "error " + resp.status);
       actual.id = resp.headers.get("X-Quetzal-Platica") || actual.id;
       listar();
@@ -1260,7 +1274,7 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
           if (tarjetas[ev.n]) tarjetas[ev.n].resultado(ev.estado, ev.t);
           marcar("ocupado", PLUMAS + "Quetzal está leyendo el resultado…");
         } else if (ev.e === "fuentes") fuentes(yo, ev.f);
-        else if (ev.e === "nota") turno.avisar(ev.t, /no responde|respondió|no cabe/.test(ev.t) ? "error" : "");
+        else if (ev.e === "nota") turno.avisar(ev.t, /no responde|respondió|no cabe|se cerró/.test(ev.t) ? "error" : "");
         else if (ev.e === "fin") fin = true;
         abajo();
       };
@@ -1291,7 +1305,8 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
       listar();
       texto.focus();
       // la cola: al terminar se manda el siguiente; con «Detener» se queda esperando (salvo «enviar ahora»)
-      const sigue = (!cortado || saltar) && cola.length;
+      colaQuieta = cortado && !saltar;
+      const sigue = motorListo && !colaQuieta && cola.length;
       saltar = false;
       if (sigue) { const x = cola.shift(); dibujarCola(); setTimeout(() => enviar(x.t, x.adj), 400); }
       else dibujarCola();
@@ -1585,13 +1600,14 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
       const g = await (await fetch("/api/gpu", { cache: "no-store" })).json();
       const m = g.motor;
       if (g.gestiona && m) gpuVisto = true;
-      $("gpuL").hidden = !(g.gestiona && (m || gpuVisto));
-      if (!m) { if (gpuVisto) { gpuC.disabled = true; $("gpuV").textContent = "· arrancando el motor…"; if (!gpuT) gpuT = setTimeout(() => { gpuT = null; verGpu(); }, 5000); } return; }
+      $("gpuL").hidden = !g.gestiona;  // docs/128: se ve desde el principio, también mientras carga
+      if (!m && g.ocupado) return;  // respondiendo: se queda lo que ya se veía
+      if (!m) { if (g.gestiona) { gpuC.disabled = true; $("gpuV").textContent = "· arrancando el motor…"; if (!gpuT) gpuT = setTimeout(() => { gpuT = null; verGpu(); }, 5000); } return; }
       gpuC.checked = !!g.pedida;
       ponerGpu(gpuC.checked);
-      gpuC.disabled = ocupado || !m.disponible;
+      gpuC.disabled = ocupado || (!m.disponible && !g.pedida);  // docs/128: pedida, siempre se puede apagar
       $("gpuL").classList.toggle("encendido", !!m.activa);
-      $("gpuV").textContent = !m.disponible ? "· no disponible" : m.activa ? "· activa" : g.pedida ? "· " + (m.motivo || "apagada") : "";
+      $("gpuV").textContent = !m.disponible ? "· no disponible" + (m.motivo ? ": " + m.motivo : "") : m.activa ? "· activa" : g.pedida ? "· " + (m.motivo || "apagada") : "";
       $("gpuL").title = (m.nombre ? m.nombre + ". " : "") + (m.detalle || "") + " La tarjeta gráfica hace una parte del cálculo junto con el procesador; cada resultado se comprueba y, si algo no cuadra, se apaga sola.";
     } catch { $("gpuL").hidden = true; }
   }
@@ -1737,6 +1753,15 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
       x.querySelector(".datos").textContent = [m.parametros ? m.parametros + " parámetros" : "", gb(m.bytes) + " en " + m.archivos + " archivos", m.vision ? "ve imágenes" : "",
         listo ? "instalado" : `faltan ${m.archivos_faltan} archivos (${gb(m.faltan)})`, m.notas].filter(Boolean).join(" · ");
       const b = x.querySelector(".botones");
+      // docs/128: calidad de los pesos (mismos archivos, otro índice); cambiarla reinicia el motor
+      if (listo && m.calidades && m.calidades.length) {
+        const s = document.createElement("select"), lb = document.createElement("label");
+        s.add(new Option("Automática (según la RAM)", "auto")); s.add(new Option("Normal (menos RAM)", "normal"));
+        for (const q of m.calidades) { const o = new Option(`${q.nombre[0].toUpperCase()}${q.nombre.slice(1)} (para ${num(q.ram_minima / 1000, 1)} GB o más de RAM para el modelo)`, q.nombre); o.disabled = !q.instalada; s.add(o); }
+        s.value = d.calidad; s.disabled = ocupado || !d.gestiona_motor;
+        s.addEventListener("change", () => elegirModelo(m, x, s.value));
+        lb.append("Calidad: ", s); b.appendChild(lb);
+      }
       if (bajando || (d.descarga.id === m.id && d.descarga.estado === "error")) {
         const p = x.querySelector(".prog"); p.hidden = false;
         const fr = d.descarga.total ? d.descarga.hecho / d.descarga.total : 0;
@@ -1751,6 +1776,7 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
       if (!listo && !m.liga) b.insertAdjacentHTML("beforeend", '<span class="nota">todavía sin liga de descarga</span>');
       l.appendChild(x);
     }
+    if (d.modelos.length === 1) l.insertAdjacentHTML("beforeend", '<p class="nota">Por ahora hay un solo modelo preparado para este motor, con las calidades de arriba. Los que se preparen aparecerán aquí.</p>');
     clearTimeout(relojModelos);
     if ($("modelosD").open && d.descarga.activa) relojModelos = setTimeout(verModelos, 2000);
   }
@@ -1758,10 +1784,10 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
     try { const r = await fetch(ruta, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }); if (!r.ok) aviso((await r.text()).trim()); } catch {}
     verModelos();
   }
-  async function elegirModelo(m, x) {
-    x.querySelectorAll("button").forEach((k) => (k.disabled = true));
+  async function elegirModelo(m, x, calidad) {
+    x.querySelectorAll("button, select").forEach((k) => (k.disabled = true));
     x.querySelector(".botones").insertAdjacentHTML("beforeend", '<span class="nota">reiniciando el motor…</span>');
-    try { const r = await fetch("/api/modelos/elegir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: m.id }) }); if (!r.ok) aviso((await r.text()).trim()); } catch {}
+    try { const r = await fetch("/api/modelos/elegir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(calidad ? { id: m.id, calidad } : { id: m.id }) }); if (!r.ok) aviso((await r.text()).trim()); } catch {}
     verModelos(); estado();
   }
   $("modelosB").addEventListener("click", async () => { await verModelos(); $("modelosD").showModal(); });
@@ -1821,7 +1847,7 @@ body.gpu .friso, body.gpu aside .onda { animation: fluir 3s linear infinite; opa
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     const t = texto.value; texto.value = ""; crecer();
-    if (ocupado) aLaCola(t);  // antes se perdía: la caja se vaciaba y enviar() no hacía nada
+    if (ocupado || !motorListo) aLaCola(t);  // antes se perdía: la caja se vaciaba y enviar() no hacía nada
     else enviar(t);
   });
   texto.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });

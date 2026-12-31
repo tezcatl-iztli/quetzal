@@ -50,13 +50,14 @@ FIN
 
 arrancar() {
     "$Q" --datos "$REG/datos" --puerto $P --motor $M --web 'web\quetzal_escalon.html' --catalogo "$REG/catalogo.json" \
-        --motor-exe "$REG/motor/qwen4" --sello si > "$REG/interfaz_$1.txt" 2>&1 &
+        $CON_MOTOR --sello si > "$REG/interfaz_$1.txt" 2>&1 &
     QPID=$!
     i=0
     while [ $i -lt 100 ] && ! grep -q "Quetzal en http://127.0.0.1:$P/" "$REG/interfaz_$1.txt"; do sleep 0.1; i=$((i + 1)); done
 }
 parar() { kill "$QPID" 2> /dev/null; wait "$QPID" 2> /dev/null; }
 
+CON_MOTOR="--motor-exe $REG/motor/qwen4"
 arrancar 1
 comprobar "arranca y escucha en 127.0.0.1:$P" "grep -q 'Quetzal en http://127.0.0.1:$P/' '$REG/interfaz_1.txt'"
 comprobar "escucha sólo en 127.0.0.1" "ss -ltn | grep ':$P ' | grep -q '127.0.0.1:$P' && ! ss -ltn | grep ':$P ' | grep -q '0.0.0.0:$P'"
@@ -80,8 +81,15 @@ h=$(curl -s -o "$REG/agente.txt" -w '%{http_code}' -X POST --data '{"texto":"lis
 comprobar "modo agente sin --confinar: 400 y dice por qué" "[ '$h' = 400 ] && grep -q 'modo agente está apagado' '$REG/agente.txt'"
 comprobar "  y no creó plática" "[ -z \"\$(ls '$REG/datos/platicas' 2> /dev/null)\" ]"
 
+h=$(curl -s -m 30 -o "$REG/ocupado.txt" -w '%{http_code}' -X POST --data '{"texto":"hola"}' "http://127.0.0.1:$P/api/chat")
+comprobar "chat con el motor sin contestar: 503 y dice por qué" "[ '$h' = 503 ] && [ -s '$REG/ocupado.txt' ]"
+comprobar "  y no guardó nada: la página conserva el mensaje" "[ -z \"\$(ls '$REG/datos/platicas' 2> /dev/null)\" ]"
+parar
+
+CON_MOTOR=
+arrancar 3
 curl -s -m 30 -X POST --data '{"texto":"hola, contraseña-de-prueba-ñ"}' "http://127.0.0.1:$P/api/chat" > "$REG/chat.txt"
-comprobar "chat sin motor: contesta con la plática y un final" "grep -q '\"e\":\"platica\"' '$REG/chat.txt'"
+comprobar "chat sin motor propio (sin --motor-exe): contesta con la plática y un final" "grep -q '\"e\":\"platica\"' '$REG/chat.txt'"
 n=$(ls "$REG/datos/platicas" 2> /dev/null | grep -c '\.json$')
 comprobar "la plática se guardó (1 archivo)" "[ '$n' = 1 ]"
 comprobar "  cifrada: el texto no está en claro" "! grep -rq 'contraseña-de-prueba' '$REG/datos/platicas'"

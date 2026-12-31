@@ -189,12 +189,14 @@ static bool escribir_archivo(const fs::path& r, const std::string& d) {
         std::ofstream f(t, std::ios::binary | std::ios::trunc);
         if (!f) return false;
         f.write(d.data(), static_cast<std::streamsize>(d.size()));
-        if (!f) return false;
+        f.close();  // docs/128: con el disco lleno el fallo sale al vaciar; sin esto, un archivo cortado reemplazaba al bueno
+        if (!f) { std::error_code e2; fs::remove(t, e2); return false; }
     }
     return MoveFileExW(t.wstring().c_str(), r.wstring().c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
 #endif
 }
 // ----------------------------------------------------------------------------- docs/114: el sello de la instalación
+static std::string fecha(const char* formato);  // más abajo
 namespace sl = ng::piezas::sello;
 static sl::Sello sello_inst;
 static bool sello_activo = false;
@@ -206,6 +208,7 @@ static std::string rel_datos(const fs::path& r) {
     return ec || q.empty() ? r.filename().generic_string() : q.generic_string();
 }
 // lo del usuario: cifrado si hay sello; lo que aún está sin cifrar (de antes del sello) se lee tal cual y se cifra al guardarlo
+static std::atomic<bool> datos_sin_guardar{false};  // docs/128: la última escritura de lo del usuario falló (disco lleno, permisos): la página lo dice
 static std::string leer_dato(const fs::path& r, bool* ok = nullptr) {
     bool k = false;
     const std::string b = leer_archivo(r, &k);
@@ -222,10 +225,23 @@ static std::string leer_dato(const fs::path& r, bool* ok = nullptr) {
     return std::string(c.begin(), c.end());
 }
 static bool escribir_dato(const fs::path& r, const std::string& d) {
-    if (!sello_activo) return escribir_archivo(r, d);
-    sl::Bytes c;
-    if (!sello_inst.cifrar(rel_datos(r), sl::Bytes(d.begin(), d.end()), c)) return false;
-    return escribir_archivo(r, std::string(c.begin(), c.end()));
+    // docs/128: un archivo cifrado que aquí no se puede abrir no se pisa: se aparta con su fecha
+    bool ok = false;
+    std::error_code ec;
+    if (fs::exists(r, ec) && (leer_dato(r, &ok), !ok)) {
+        const fs::path ap = r.parent_path() / (r.filename().string() + ".sin_abrir_" + fecha("%Y%m%d-%H%M%S"));
+        fs::rename(r, ap, ec);
+        if (ec) return datos_sin_guardar = true, false;
+        std::printf("[sello: %s no se pudo abrir y se apartó como %s]\n", rel_datos(r).c_str(), ap.filename().string().c_str());
+    }
+    bool bien;
+    if (!sello_activo) bien = escribir_archivo(r, d);
+    else {
+        sl::Bytes c;
+        bien = sello_inst.cifrar(rel_datos(r), sl::Bytes(d.begin(), d.end()), c) && escribir_archivo(r, std::string(c.begin(), c.end()));
+    }
+    datos_sin_guardar = !bien;
+    return bien;
 }
 static std::string jstr(const std::string& s) {
     std::string r = "\"";
@@ -452,7 +468,7 @@ static bool enviar_todo(SOCKET s, const std::string& t) { return enviar_todo(s, 
 static const char* const COMUNES = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n";
 static bool responder(SOCKET s, int codigo, const std::string& tipo, const std::string& cuerpo, const std::string& extra = "") {
     const char* t = codigo == 200 ? "OK" : codigo == 400 ? "Bad Request" : codigo == 403 ? "Forbidden" : codigo == 404 ? "Not Found" : codigo == 409 ? "Conflict"
-                  : codigo == 413 ? "Payload Too Large" : codigo == 415 ? "Unsupported Media Type" : codigo == 502 ? "Bad Gateway" : "Internal Server Error";
+                  : codigo == 413 ? "Payload Too Large" : codigo == 415 ? "Unsupported Media Type" : codigo == 502 ? "Bad Gateway" : codigo == 503 ? "Service Unavailable" : "Internal Server Error";
     std::string c = "HTTP/1.1 " + std::to_string(codigo) + " " + t + "\r\nContent-Type: " + tipo + "\r\nContent-Length: " + std::to_string(cuerpo.size()) + "\r\n" + extra;
     if (tipo.rfind("text/html", 0) == 0)
         c += "Content-Security-Policy: default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'\r\n";
@@ -1408,7 +1424,8 @@ static bool completar(const std::vector<Mensaje>& ms, const std::string& extra, 
                                    (temperatura_mensaje > 0 && maxr > 0 ? ",\"temperatura\":" + std::to_string(temperatura_mensaje) : std::string()) +
                                    (continuar_siguiente && maxr > 0 ? ",\"continuar\":1" : "") + "}";  // docs/106 (A5)
         aparcar_siguiente = false;
-        const bool ok = pedir_motor("POST", "/api/completar", cuerpo, e, al_trozo, &texto);
+        bool lector = true;  // docs/128: ¿lo cortó quien lee (Detener) o se cayó el motor?
+        const bool ok = pedir_motor("POST", "/api/completar", cuerpo, e, [&](const std::string& t) { return lector = al_trozo(t); }, &texto);
         if (e == 400 && texto.find("torre visual") != std::string::npos && !motor_sin_vision) {  // docs/69: un motor sin --visual
             motor_sin_vision = true;
             continue;
@@ -1421,7 +1438,8 @@ static bool completar(const std::vector<Mensaje>& ms, const std::string& extra, 
             continue;
         }
         if (desde_usado) *desde_usado = desde;
-        if (!ok && e == 200) return true;  // cortado por quien lee (Detener)
+        if (!ok && e == 200 && !lector) return true;  // cortado por quien lee (Detener)
+        if (!ok && e == 200) { error = "el motor se cerró a la mitad de la respuesta"; return false; }
         if (!ok) { error = "el motor no responde (¿está en marcha?)"; return false; }
         if (e != 200) { error = "el motor respondió " + std::to_string(e) + ": " + recortar(texto); return false; }
         return true;
@@ -1476,6 +1494,9 @@ static HANDLE motor_proceso = nullptr;  // el motor que arrancó esta interfaz (
 #else
 static pid_t motor_pid = 0;  // docs/116: lo mismo en Linux
 #endif
+// docs/128: calidad de los pesos elegida en la página: «auto» (según la RAM), «normal» o el nombre de una de las del catálogo.
+// Se guarda en <datos>/calidad.txt y vale al arrancar el motor; con m_modelos
+static std::string calidad_pedida = "auto";
 static std::string motor_exe;            // --motor-exe: con él, la interfaz arranca y cambia el motor
 
 __attribute__((target("sse4.2"))) static uint32_t crc32c_mas(uint32_t c, const char* p, size_t n) {
@@ -1541,6 +1562,7 @@ static void cargar_catalogo(const std::string& ruta) {
         if (!M.id.empty() && nombre_seguro(M.id)) catalogo.push_back(std::move(M));
     }
     const std::string guardado = recortar(leer_archivo(fs::path(O.datos) / "modelo.txt"));
+    if (const std::string q = recortar(leer_archivo(fs::path(O.datos) / "calidad.txt")); !q.empty()) calidad_pedida = q;  // docs/128
     modelo_activo = catalogo.empty() ? "" : catalogo.front().id;
     for (const auto& M : catalogo)
         if (M.id == guardado) modelo_activo = guardado;
@@ -1578,9 +1600,14 @@ static std::string modelos_json() {
         const uint64_t f = faltan(M, &n);
         r += std::string(i ? "," : "") + "{\"id\":" + jstr(M.id) + ",\"nombre\":" + jstr(M.nombre) + ",\"parametros\":" + jstr(M.parametros) + ",\"notas\":" + jstr(M.notas) +
              ",\"bytes\":" + std::to_string(total) + ",\"faltan\":" + std::to_string(f) + ",\"archivos_faltan\":" + std::to_string(n) + ",\"archivos\":" +
-             std::to_string(M.archivos.size()) + ",\"liga\":" + jstr(M.liga) + ",\"vision\":" + (M.visual.empty() ? "false" : "true") + "}";
+             std::to_string(M.archivos.size()) + ",\"liga\":" + jstr(M.liga) + ",\"vision\":" + (M.visual.empty() ? "false" : "true") + ",\"calidades\":[";
+        std::error_code ec;
+        for (size_t k = 0; k < M.calidades.size(); ++k)  // docs/128
+            r += std::string(k ? "," : "") + "{\"nombre\":" + jstr(M.calidades[k].nombre) + ",\"ram_minima\":" + std::to_string(M.calidades[k].ram_minima) +
+                 ",\"instalada\":" + (fs::exists(fs::path(ancho(M.calidades[k].indice)), ec) ? "true" : "false") + "}";
+        r += "]}";
     }
-    r += "],\"descarga\":{\"id\":" + jstr(descarga.id) + ",\"archivo\":" + jstr(descarga.archivo) + ",\"estado\":" + jstr(descarga.estado) + ",\"error\":" + jstr(descarga.error) +
+    r += "],\"calidad\":" + jstr(calidad_pedida) + ",\"descarga\":{\"id\":" + jstr(descarga.id) + ",\"archivo\":" + jstr(descarga.archivo) + ",\"estado\":" + jstr(descarga.estado) + ",\"error\":" + jstr(descarga.error) +
          ",\"hecho\":" + std::to_string(descarga.hecho) + ",\"total\":" + std::to_string(descarga.total) + ",\"activa\":" + (descarga.activa ? "true" : "false") + "}}";
     return r;
 }
@@ -1778,15 +1805,16 @@ static void parar_motor() {
     ++motor_vez;
     int e = 0;
     std::string t;
-    pedir_motor("POST", "/api/salir", "{}", e, [](const std::string&) { return true; }, &t, 5000);
+    const bool oyo = pedir_motor("POST", "/api/salir", "{}", e, [](const std::string&) { return true; }, &t, 5000);
+    // docs/128: mientras carga no oye; antes se le soltaba y quedaban dos motores cargando a la vez. Es nuestro proceso: se termina
 #ifdef _WIN32
     if (motor_proceso) {
-        WaitForSingleObject(motor_proceso, 60000);
+        if (WaitForSingleObject(motor_proceso, oyo ? 60000 : 0) == WAIT_TIMEOUT) TerminateProcess(motor_proceso, 1), WaitForSingleObject(motor_proceso, 30000);
         CloseHandle(motor_proceso), motor_proceso = nullptr;
     } else
 #else
     if (motor_pid) {
-        esperar_hijo(motor_pid, 60000);
+        if (!esperar_hijo(motor_pid, oyo ? 60000 : 0)) kill(motor_pid, SIGKILL), esperar_hijo(motor_pid, 30000);
         motor_pid = 0;
     } else
 #endif
@@ -1815,6 +1843,12 @@ static std::string causa_motor(long codigo) {
     char b[64];
     std::snprintf(b, sizeof b, "código %lX", static_cast<unsigned long>(codigo) & 0xFFFFFFFFul);
     std::string s = b;
+#ifndef _WIN32
+    if (codigo >= 0x100) {  // docs/128: lo terminó una señal
+        const int sg = static_cast<int>(codigo - 0x100);
+        s = "señal " + std::to_string(sg) + (sg == SIGKILL ? ": lo cerró el sistema, casi siempre por falta de memoria" : sg == SIGILL ? ": el procesador no tiene una instrucción que hace falta (AVX2 o FMA)" : sg == SIGBUS ? ": no se pudo leer el disco" : "");
+    }
+#endif
 #ifdef _WIN32
     switch (static_cast<unsigned long>(codigo)) {
         case 0xC000001Dul: s += ": el procesador no tiene una instrucción que hace falta (AVX2 o FMA)"; break;
@@ -1840,7 +1874,7 @@ static void motor_termino(int vez, long codigo, bool contesto) {
 #endif
     motor_caido = true;
     if (a_mano) { poner_aviso("Se cerró la ventana del motor (qwen4). Cierra Quetzal y vuelve a abrirlo."); return; }
-    if (!contesto && (O.elastica || O.calidad) && !motor_respaldo.exchange(true)) {
+    if (!contesto && (O.elastica || O.calidad || gpu_pedida) && !motor_respaldo.exchange(true)) {
         std::lock_guard<std::mutex> arranque(m_arranque);
         if (motor_vez != vez) return;
         ModeloCat M;
@@ -1856,11 +1890,15 @@ static void motor_termino(int vez, long codigo, bool contesto) {
         poner_aviso(err);
         return;
     }
+#ifdef _WIN32
     poner_aviso("El motor se cerró (" + por + "). Cierra Quetzal y vuelve a abrirlo; si se repite, abre DIAGNOSTICO y manda el resultado.");
+#else
+    poner_aviso("El motor se cerró (" + por + "). Cierra Quetzal y vuelve a abrirlo; si se repite, copia lo que salió en la terminal y cuéntalo en Issues.");
+#endif
 }
 static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     if (motor_exe.empty()) { err = "la interfaz no gestiona el motor (falta --motor-exe)"; return false; }
-    if (faltan(M) > 0) { err = "faltan archivos del modelo"; return false; }
+    if (faltan(M) > 0) { err = "faltan archivos del modelo: descárgalos en el panel «Modelos»"; poner_aviso(err); return false; }  // docs/128: antes la página decía «cargando» para siempre
     const int vez = ++motor_vez;
     motor_caido = false;
     {
@@ -1875,7 +1913,13 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     }
     std::error_code ec;
     int contexto = M.contexto;
-    bool hay_video = gpu_pedida;  // docs/120
+    const bool gpu_ahora = gpu_pedida && !motor_respaldo;  // docs/128: el segundo intento va sólo con el procesador
+    bool hay_video = false;                                // docs/120
+    std::string pedida;
+    {
+        std::lock_guard<std::mutex> g(m_modelos);
+        pedida = calidad_pedida;
+    }
     std::string indice = M.indice;
     if (const size_t k = opts.find("--ram auto"); k != std::string::npos) {  // docs/114: RAM y contexto según el equipo (nucleo/plan_equipo.hpp)
         auto Pe = ng::perfil::leer(ruta_u8(fs::absolute(fs::path(ancho(M.carpeta)), ec)));
@@ -1895,7 +1939,7 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
         std::printf("[equipo: %d núcleos de rendimiento, %s de RAM → --ram %d, contexto %d (los hilos los elige el motor ≥131)]\n", L.hilos,
                     ng::perfil::gb(Pe.ram_total).c_str(), ram, contexto);
         for (const auto& a : L.avisos) std::printf("[equipo: %s]\n", a.c_str());
-        if (O.calidad && !motor_respaldo && M.huella_arranque.empty()) {  // docs/123 (la huella de arranque del catálogo es la del índice de siempre)
+        if (O.calidad && pedida == "auto" && !motor_respaldo && M.huella_arranque.empty()) {  // docs/123 (la huella de arranque del catálogo es la del índice de siempre)
             const int q = ng::plan::elegir_calidad(M.calidades, L.ram_mb, [&](const std::string& i) { return fs::exists(fs::path(ancho(i)), ec); });
             if (q >= 0) {
                 indice = M.calidades[static_cast<size_t>(q)].indice;
@@ -1903,14 +1947,20 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
             }
         }
     }
+    if (pedida != "auto" && !motor_respaldo && M.huella_arranque.empty())  // docs/128: la que eligió el usuario, si está descargada
+        for (const auto& q : M.calidades)
+            if (q.nombre == pedida && fs::exists(fs::path(ancho(q.indice)), ec)) {
+                indice = q.indice;
+                std::printf("[pesos de calidad «%s», elegida en la página]\n", q.nombre.c_str());
+            }
     if (O.elastica && !motor_respaldo && opts.find("--ram-elastica") == std::string::npos) opts += " --ram-elastica";  // docs/123
     std::string args = "servidor \"" + indice + "\" \"" + M.tokenizador + "\" " + opts + " --puerto " + std::to_string(O.motor) + " --max-contexto " + std::to_string(contexto);
     if (!M.visual.empty() && fs::exists(fs::path(ancho(M.visual)), ec)) args += " --visual \"" + M.visual + "\"";
     if (!M.sistema.empty()) args += " --sistema \"" + M.sistema + "\"";
     if (O.aparcar) args += " --aparcar \"" + ruta_u8(ruta_motor(fs::path(O.datos) / "aparcado")) + "\"";  // docs/89
     if (O.sin_parches) args += " --sin-parches";  // docs/89 §6
-    if (gpu_pedida) args += " --gpu si";           // docs/97: el interruptor de la página (el motor decide si puede)
-    if (O.video && hay_video && opts.find("--gpu-expertos") == std::string::npos) {  // docs/120: el motor mide y decide
+    if (gpu_ahora) args += " --gpu si";           // docs/97: el interruptor de la página (el motor decide si puede)
+    if ((gpu_ahora || (O.video && hay_video && !motor_respaldo)) && opts.find("--gpu-expertos") == std::string::npos) {  // docs/120: el motor mide y decide
         args += " --gpu-expertos auto";
         std::printf("[tarjeta de video: el motor la mide y reparte con ella los expertos si gana]\n");
     }
@@ -1973,7 +2023,7 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
     // docs/116: el motor escribe en la misma terminal que la interfaz (en Windows tiene su propia ventana, minimizada)
     if (motor_pid) esperar_hijo(motor_pid, 0);  // recoge al anterior si ya terminó
     const pid_t pid = lanzar_orden("\"" + motor_exe + "\" " + args, -1);
-    if (!pid) { err = "no se pudo arrancar " + motor_exe; return false; }
+    if (!pid) { err = "no se pudo arrancar " + motor_exe; poner_aviso(err); return false; }
     poner_aviso("");
     motor_pid = pid;
     std::thread([pid, vez] {
@@ -1981,7 +2031,7 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
         for (;;) {
             siginfo_t s{};
             if (waitid(P_PID, static_cast<id_t>(pid), &s, WEXITED | WNOHANG | WNOWAIT) != 0) return;  // ya lo recogió quien lo paró
-            if (s.si_pid == pid) { motor_termino(vez, s.si_status, contesto); return; }
+            if (s.si_pid == pid) { motor_termino(vez, s.si_code == CLD_EXITED ? s.si_status : 0x100 + s.si_status, contesto); return; }
             if (!contesto && motor_vez == vez && estado_motor() != "null") contesto = true;
             Sleep(1000);
         }
@@ -1989,8 +2039,8 @@ static bool arrancar_motor(const ModeloCat& M, std::string& err) {
 #endif
     std::printf("[motor de «%s» arrancado: %s %s]\n", M.nombre.c_str(), motor_exe.c_str(), args.c_str());
     // en cuanto responda, se le prepara el sistema con la memoria
-    std::thread([] {
-        for (int i = 0; i < 900; ++i) {
+    std::thread([vez] {
+        while (motor_vez == vez && !motor_caido) {  // docs/128: mientras ese motor viva (desde un USB puede tardar más de 15 min)
             if (estado_motor() != "null") {
                 std::lock_guard<std::timed_mutex> g(m_motor);
                 preparar();
@@ -2060,11 +2110,13 @@ static bool bajar(const std::string& url, const fs::path& destino, uint64_t tota
     for (DWORD k = 0; seguir;) {
         if (!WinHttpReadData(r, b.data(), static_cast<DWORD>(b.size()), &k)) { err = "se cortó la descarga (error " + std::to_string(GetLastError()) + ")"; break; }
         if (!k) break;
-        f.write(b.data(), k), n += k;
+        if (!f.write(b.data(), k)) { err = "no se pudo escribir en el disco (¿está lleno?)"; break; }
+        n += k;
         seguir = avance(n);
     }
     f.close();
     cerrar();
+    if (err.empty() && !f) err = "no se pudo escribir en el disco (¿está lleno?)";
     if (!err.empty()) return false;
     if (!seguir) { err = "cancelada"; return false; }
     if (n != total) { err = "tamaño distinto: " + std::to_string(n) + " de " + std::to_string(total) + " bytes"; return false; }
@@ -3462,6 +3514,12 @@ static void chat(SOCKET c, const Peticion& pt) {
     if (texto.empty() && !hay_adj) { responder(c, 400, "text/plain; charset=utf-8", "falta el texto\n"); return; }
     std::unique_lock<std::timed_mutex> motor(m_motor, std::chrono::minutes(15));
     if (!motor.owns_lock()) { responder(c, 409, "text/plain; charset=utf-8", "Quetzal lleva 15 minutos ocupado con otra respuesta\n"); return; }
+    // docs/128: si el motor aún carga (o se cayó), se dice antes de guardar nada; la página deja el mensaje en espera
+    if (!motor_exe.empty() && estado_motor() == "null") {
+        const std::string a = leer_aviso();
+        responder(c, 503, "text/plain; charset=utf-8", a.empty() ? "Quetzal todavía está cargando el modelo\n" : a + "\n");
+        return;
+    }
     // docs/97: con el motor tomado (una respuesta a la vez); vuelven a 0 al salir, así los resúmenes siguen siendo voraces
     struct Restaura { ~Restaura() { temperatura_mensaje = 0; } } restaura;
     temperatura_mensaje = temp_pedida, tokens_mensaje = 0;
@@ -4318,7 +4376,7 @@ static void atender(SOCKET c) {
         responder(c, 200, JSON, "{\"motor\":" + mot + ",\"aviso_motor\":" + jstr(leer_aviso()) + ",\"motor_caido\":" + (motor_caido ? "true" : "false") + ",\"aviso_huella\":" + jstr(ah) + ",\"ocupado\":" + (ocupado ? "true" : "false") + ",\"memoria\":" + std::to_string(memoria.size()) +
                                     ",\"platicas\":" + std::to_string(platicas.size()) + ",\"espacio\":" + jstr(ruta_u8(fs::absolute(dir_espacio()))) +
                                     ",\"biblioteca\":" + jstr(ruta_u8(fs::absolute(dir_biblioteca()))) + ",\"modelo\":" + jstr(nombre_activo()) +
-                                    ",\"sello\":" + jstr(sello_estado) + ",\"aviso_sello\":" + jstr(sello_aviso) + "}");
+                                    ",\"sello\":" + jstr(sello_estado) + ",\"aviso_sello\":" + jstr(sello_aviso) + ",\"sin_guardar\":" + (datos_sin_guardar ? "true" : "false") + ",\"respaldo\":" + (motor_respaldo ? "true" : "false") + "}");
     } else if (pt.metodo == "GET" && pt.ruta == "/api/motor/arranque") {  // docs/125: lo que dijo el motor al cargar (DIAGNOSTICO.cmd)
         responder(c, 200, TXT, leer_lineas());
     } else if (pt.metodo == "GET" && pt.ruta == "/api/platicas") {
@@ -4692,7 +4750,9 @@ static void atender(SOCKET c) {
         if (descarga.activa) descarga.cancelar = true;
         responder(c, 200, JSON, "{\"ok\":true}");
     } else if (pt.metodo == "GET" && pt.ruta == "/api/gpu") {  // docs/97: lo que pidió la página y lo que dice el motor de su GPU
-        const std::string em = estado_motor();
+        const bool ocupado = !m_motor.try_lock();  // docs/128: respondiendo, el motor no atiende otra cosa: no se le espera
+        if (!ocupado) m_motor.unlock();
+        const std::string em = ocupado ? "null" : estado_motor();
         std::string g = "null";
         Valor ve;
         if (em != "null" && ng::json::leer(em, ve) && ve.es_objeto())
@@ -4703,7 +4763,7 @@ static void atender(SOCKET c) {
                     if (f != std::string::npos) g = em.substr(a + 6, f - a - 5);
                 }
             }
-        responder(c, 200, JSON, std::string("{\"gestiona\":") + (motor_exe.empty() ? "false" : "true") + ",\"pedida\":" + (gpu_pedida ? "true" : "false") + ",\"motor\":" + g + "}");
+        responder(c, 200, JSON, std::string("{\"gestiona\":") + (motor_exe.empty() ? "false" : "true") + ",\"pedida\":" + (gpu_pedida ? "true" : "false") + ",\"ocupado\":" + (ocupado ? "true" : "false") + ",\"motor\":" + g + "}");
     } else if (pt.metodo == "POST" && pt.ruta == "/api/gpu") {  // docs/97: {"activa": true|false} → se guarda y se reinicia el motor
         Valor v;
         const bool quiere = ng::json::leer(pt.cuerpo, v) && v.es_objeto() && v["activa"] && v["activa"]->entero(0) != 0;
@@ -4720,6 +4780,7 @@ static void atender(SOCKET c) {
             else {
                 std::lock_guard<std::mutex> arranque(m_arranque);
                 gpu_pedida = quiere;
+                motor_respaldo = false;  // docs/128
                 escribir_archivo(fs::path(O.datos) / "gpu.txt", quiere ? "si" : "no");
                 parar_motor();
                 std::string err;
@@ -4728,16 +4789,19 @@ static void atender(SOCKET c) {
                 else responder(c, 500, TXT, err + "\n");
             }
         }
-    } else if (pt.metodo == "POST" && pt.ruta == "/api/modelos/elegir") {
+    } else if (pt.metodo == "POST" && pt.ruta == "/api/modelos/elegir") {  // {"id": …, "calidad": …}; sin calidad, la de antes
         Valor v;
         const std::string id = ng::json::leer(pt.cuerpo, v) ? cad(v["id"]) : "";
+        std::string cal = v.es_objeto() ? cad(v["calidad"]) : "";
         ModeloCat M;
         bool hay = false;
         {
             std::lock_guard<std::mutex> g(m_modelos);
             if (const ModeloCat* p = buscar_modelo(id)) M = *p, hay = true;
         }
+        const bool cal_ok = cal.empty() || cal == "auto" || cal == "normal" || std::any_of(M.calidades.begin(), M.calidades.end(), [&](const auto& q) { return q.nombre == cal; });
         if (!hay) responder(c, 404, TXT, "no existe ese modelo\n");
+        else if (!cal_ok) responder(c, 400, TXT, "ese modelo no tiene esa calidad\n");
         else if (faltan(M) > 0) responder(c, 409, TXT, "faltan archivos de ese modelo: descárgalo primero\n");
         else if (motor_exe.empty()) responder(c, 409, TXT, "esta interfaz no gestiona el motor (falta --motor-exe)\n");
         else {
@@ -4749,8 +4813,11 @@ static void atender(SOCKET c) {
                 {
                     std::lock_guard<std::mutex> g(m_modelos);
                     modelo_activo = id;
+                    if (!cal.empty()) calidad_pedida = cal;
                 }
+                motor_respaldo = false;  // docs/128: configuración nueva, intento nuevo
                 escribir_archivo(fs::path(O.datos) / "modelo.txt", id);
+                if (!cal.empty()) escribir_archivo(fs::path(O.datos) / "calidad.txt", cal);
                 {
                     std::lock_guard<std::mutex> g(m_datos);
                     if (!M.sistema.empty()) O.sistema = M.sistema;
@@ -4929,8 +4996,14 @@ int main(int argc, char** argv) {
     if (O.sello) {  // docs/114: antes de leer pláticas, memoria y aprobaciones
         const std::string dat = ruta_u8(fs::absolute(O.datos, ec));
         const auto Pe = ng::perfil::leer(dat);
+#ifdef _WIN32
         const auto eq = sl::huella_equipo(Pe.cpu_firma, Pe.id_placa, Pe.id_sistema);
         sl::Estado e = sello_inst.abrir(dat, eq);
+#else  // docs/128: el identificador de la placa sólo lo lee root: con él, abrir una vez con sudo hacía «otro equipo». Se admite la clave de antes
+        const auto eq = sl::huella_equipo(Pe.cpu_firma, Pe.id_sistema.empty() ? Pe.id_placa : std::string(), Pe.id_sistema);
+        sl::Estado e = sello_inst.abrir(dat, eq);
+        if (e == sl::Estado::otro_equipo) e = sello_inst.abrir(dat, sl::huella_equipo(Pe.cpu_firma, Pe.id_placa, Pe.id_sistema));
+#endif
         if (e == sl::Estado::otro_equipo) {  // copiada de otro equipo: lo de allá se aparta (cifrado, sin borrar) y se empieza de nuevo
             const fs::path ap = fs::path(O.datos) / ("de_otro_equipo_" + fecha("%Y%m%d-%H%M%S"));
             fs::create_directories(ap / "conectores", ec);
@@ -4940,12 +5013,12 @@ int main(int argc, char** argv) {
                 if (fs::exists(de, e2)) fs::rename(de, a, e2);
                 if (e2) bien = false;
             };
-            apartar(fs::path(O.datos) / "sello.bin", ap / "sello.bin");
             apartar(dir_platicas(), ap / "platicas");
             apartar(archivo_memoria(), ap / "memoria.txt");
             apartar(fs::path(O.datos) / "conectores" / "huellas.json", ap / "conectores" / "huellas.json");
             apartar(fs::path(O.datos) / "imagenes", ap / "imagenes");
             apartar(fs::path(O.datos) / "archivos", ap / "archivos");
+            if (bien) apartar(fs::path(O.datos) / "sello.bin", ap / "sello.bin");  // docs/128: el último; si algo falla, al abrir otra vez se vuelve a intentar
             fs::create_directories(dir_platicas(), ec);
             if (bien) {
                 e = sello_inst.abrir(dat, eq);
@@ -5090,6 +5163,7 @@ int main(int argc, char** argv) {
     std::fflush(stdout);
     // docs/69: con --motor-exe, si no hay motor en marcha se arranca el del modelo elegido
     bool arrancado = false;
+    if (!motor_exe.empty() && !buscar_modelo(modelo_activo)) poner_aviso("no se pudo leer el catálogo de modelos (" + O.catalogo + "): vuelve a instalar Quetzal");  // docs/128
     if (!motor_exe.empty() && estado_motor() == "null")
         if (const ModeloCat* M = buscar_modelo(modelo_activo)) {
             std::string err;
@@ -5104,6 +5178,10 @@ int main(int argc, char** argv) {
         for (;;) {
             Sleep(15000);
             if (leer_aviso().empty() || motor_caido) { ultimo.clear(); continue; }
+            {
+                std::lock_guard<std::mutex> g(m_modelos);
+                if (descarga.activa) continue;  // docs/128: que acabe de bajar y de comprobarse
+            }
             std::lock_guard<std::mutex> arranque(m_arranque);
             if (leer_aviso().empty() || estado_motor() != "null") continue;
             ModeloCat M;
@@ -5137,6 +5215,14 @@ int main(int argc, char** argv) {
 #else
         fcntl(c, F_SETFD, FD_CLOEXEC);
 #endif
-        std::thread(atender, c).detach();
+        std::thread([c] {
+            try {
+                atender(c);
+            } catch (const std::exception& e) {  // docs/128: un archivo raro o la falta de memoria no cierran Quetzal entero
+                std::printf("[una petición falló: %s]\n", e.what()), std::fflush(stdout);
+                responder(c, 500, "text/plain; charset=utf-8", "no se pudo atender: " + std::string(e.what()) + "\n");
+                closesocket(c);
+            }
+        }).detach();
     }
 }
