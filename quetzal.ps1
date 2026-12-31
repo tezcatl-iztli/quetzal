@@ -144,8 +144,12 @@ if (-not (Test-Url ($url + 'api/estado'))) {
     $agente = Join-Path $PSScriptRoot 'build\agente.exe'
     if ((Test-Path $agente) -and -not $Instalar) {
         Write-Host 'Agente de equipo:'
-        & $agente --indice (Join-Path $Pesos $indice) | ForEach-Object { Write-Host "  $_" }
-        if ($LASTEXITCODE -eq 2) { Write-Host '  (se arranca igual: Windows saca a disco lo que esté en reposo)' }
+        & $agente --indice (Join-Path $Pesos $indice) | Where-Object { $_ -notmatch '^NO CORRE\s*$' } | ForEach-Object { Write-Host "  $($_ -replace 'NO CORRE AHORA: ', '')" }
+        if ($LASTEXITCODE -eq 2) { Write-Host '  Hay poca memoria libre: Quetzal se abre igual, pero irá más lento. Si cierras otros programas, irá mejor.' }
+    }
+    foreach ($p in $Puerto, $PuertoMotor) {  # docs/128: antes se descubría tras cargar el modelo entero
+        $s = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback, $p); $s.ExclusiveAddressUse = $true
+        try { $s.Start(); $s.Stop() } catch { Write-Host "Otro programa de este equipo está usando el puerto $p, que Quetzal necesita.`nCierra ese programa (o reinicia el equipo) y vuelve a abrir Quetzal."; exit 1 }
     }
     Start-Process -FilePath $web -WorkingDirectory $PSScriptRoot -WindowStyle Minimized -ArgumentList "--puerto $Puerto --motor $PuertoMotor --motor-exe build\qwen4.exe $piezas"
 }
@@ -153,6 +157,7 @@ if (-not (Test-Url ($url + 'api/estado'))) {
 function Get-Modelos { ConvertFrom-Json ([Text.Encoding]::UTF8.GetString((Invoke-WebRequest ($url + 'api/modelos') -UseBasicParsing -TimeoutSec 10).RawContentStream.ToArray())) }
 function Send-Modelo([string]$que, [string]$id) { Invoke-WebRequest ($url + "api/modelos/$que") -Method Post -Body (ConvertTo-Json @{ id = $id }) -ContentType 'application/json' -UseBasicParsing -TimeoutSec 1000 | Out-Null }
 for ($i = 0; $i -lt 60 -and -not (Test-Url ($url + 'api/estado')); $i++) { Start-Sleep -Milliseconds 500 }
+if (-not (Test-Url ($url + 'api/estado'))) { Write-Host 'La ventana de Quetzal no contestó. Puede que el antivirus la haya detenido: permite la carpeta de Quetzal y vuelve a abrirlo.'; exit 1 }
 $M = (Get-Modelos).modelos[0]
 if ($M.faltan -gt 0) {
     if ($SinDescargar) { Write-Host ("Faltan {0} archivos de los pesos ({1:N1} GB) en {2}. Están en {3}" -f $M.archivos_faltan, ($M.faltan / 1e9), $Pesos, $M.liga); exit 1 }
@@ -187,7 +192,7 @@ if ($M.faltan -gt 0) {
     Send-Modelo 'elegir' $M.id
 }
 Write-Host "`nPASO 3 de 3: cargar el modelo (unos 2 minutos en un SSD; desde un disco USB puede pasar de 20)..."
-$listo = $false; $fin = (Get-Date).AddMinutes(10); $dicho = ''
+$listo = $false; $fin = (Get-Date).AddMinutes(40); $dicho = ''
 while (-not $listo -and (Get-Date) -lt $fin) {
     $listo = Test-Url "http://127.0.0.1:$PuertoMotor/api/estado"
     if ($listo) { break }
