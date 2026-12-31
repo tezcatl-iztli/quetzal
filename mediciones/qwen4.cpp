@@ -3966,15 +3966,17 @@ struct GpuMotor {
             rp.g = rp.c = 0, rp.ng = rp.nc = 0;
         }
     }
-    std::string json() {
+    // docs/129: «activa» sólo si la tarjeta trabaja de verdad. otra: la vía de los expertos (docs/120), 1 trabajando, 0 no; por_otra: qué dice
+    std::string json(int otra, const std::string& por_otra) {
         std::lock_guard<std::mutex> lk(mx);
-        std::string m = motivo;
+        std::string m = g.activa ? "encendida: lectura del mensaje (4 bits, 128 tokens o más)" : motivo;
+        if (!por_otra.empty()) m = por_otra;
         for (char& c : m) if (c == '"' || c == '\\' || static_cast<unsigned char>(c) < 32) c = ' ';
         std::string n = g.activa ? g.info.nombre : nombre;
         for (char& c : n) if (c == '"' || c == '\\' || static_cast<unsigned char>(c) < 32) c = ' ';
         char b[1000];
         std::snprintf(b, sizeof b, "{\"disponible\":%s,\"activa\":%s,\"nombre\":\"%s\",\"motivo\":\"%s\",\"detalle\":\"%llu productos en la GPU (%.1f s, subir %.1f s), %llu por la CPU, %llu sondas, %llu veces apagada una matriz por lenta, %llu comprobaciones bien\"}",
-                      nombre.empty() ? "false" : "true", g.activa ? "true" : "false", n.c_str(), g.activa ? "encendida: lectura del mensaje (4 bits, 128 tokens o más)" : m.c_str(),
+                      nombre.empty() ? "false" : "true", g.activa || otra ? "true" : "false", n.c_str(), m.c_str(),
                       static_cast<unsigned long long>(llamadas), s, s_sub, static_cast<unsigned long long>(a_cpu), static_cast<unsigned long long>(sondas),
                       static_cast<unsigned long long>(apagadas_por_lentas), static_cast<unsigned long long>(comprobadas));
         return b;
@@ -4417,7 +4419,13 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
 #else
     g_gpu.motivo = "la vía de GPU (D3D11) sólo existe en Windows";  // docs/116
 #endif
-    if (op.gpu && !g_gpu.nombre.empty()) {
+    // docs/129: con los pesos de ahora (5 y 8 bits en lo lineal) esta vía no tiene ninguna matriz que hacer: antes se encendía,
+    // la página decía «activa» y la tarjeta no hacía nada
+    const bool gpu_lectura = !Q.denso_directo && Q.lineal4 && std::any_of(Q.lineal4->ts.begin(), Q.lineal4->ts.end(), [](const auto& x) { return x.bits == 4; });
+    if (op.gpu && !g_gpu.nombre.empty() && !gpu_lectura) {
+        g_gpu.motivo = "el procesador hace todo el cálculo";
+        std::printf("--gpu si: estos pesos no tienen matrices de 4 bits para la lectura en la tarjeta; quedan los expertos (docs/120)\n"), std::fflush(stdout);
+    } else if (op.gpu && !g_gpu.nombre.empty()) {
         const auto t0 = std::chrono::steady_clock::now();
         if (!g_gpu.g.encender()) g_gpu.motivo = "no se pudo encender: " + g_gpu.g.error;
         else {
@@ -4507,11 +4515,16 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
             if (alin_activa)
                 std::snprintf(al, sizeof al, "{\"intervenciones\":%d,\"nats\":%.4f,\"no_aplicadas\":%d,\"pasadas_completas\":%d,\"discrepancias\":%d,\"apuntes\":%zu,\"raiz\":\"%s\"}", u_alin.interv,
                               u_alin.nats, u_alin.no_aplicadas, u_alin.completas, u_alin.discrepancias, alin_reg.tam(), alin_reg.tam() ? ng::piezas::hex(alin_reg.raiz()).c_str() : "");
+            std::string gm;  // docs/129: lo que hace la tarjeta con los expertos
+            const bool gx = g_video.estado == ng::piezas::ExpertosVideo::ACTIVA;
+            if (gx) gm = "encendida: hace parte de los expertos";
+            else if (g_video.estado == ng::piezas::ExpertosVideo::MIDIENDO) gm = "midiendo si la tarjeta gana al procesador (escribe algo)";
+            else if (op.gpu && !g_gpu.g.activa && !g_gpu.nombre.empty() && !op.gpu_expertos.empty()) gm = "no se usa: " + g_video.motivo;
             std::snprintf(b, sizeof b,
                           "{\"nombre\":\"Quetzal\",\"vision\":%s,\"peticiones\":%d,\"contexto\":%zu,\"contexto_max\":%d,\"max_respuesta\":%d,\"foto_sistema\":%zu,\"aparcados\":%zu,"
                           "\"ultima\":{\"tokens\":%d,\"s\":%.2f,\"s_por_token\":%.3f,\"tokens_indicacion\":%d,\"s_indicacion\":%.2f,\"desde\":\"%s\"},\"metacognicion\":%s,\"alineacion\":%s,\"gpu\":%s}",
                           con_vision ? "true" : "false", peticiones, actual.t.size(), op.max_contexto, op.max_respuesta, foto.t.size(), aparcados.size(), u_n, u_s, u_n ? (u_s - u_s_ind) / u_n : 0.0, u_ind, u_s_ind,
-                          u_origen.c_str(), mc, al, g_gpu.json().c_str());
+                          u_origen.c_str(), mc, al, g_gpu.json(gx, gm).c_str());
             std::string sb = b;
             if (!op.gpu_expertos.empty()) {  // docs/120
                 std::string m = g_video.motivo;

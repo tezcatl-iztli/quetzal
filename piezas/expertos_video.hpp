@@ -43,7 +43,7 @@ public:
         const double propia = 0.85 * static_cast<double>(G_.dedicada) - 512.0 * 1048576.0;
         const double libre = mb <= 0 ? propia : modo == AUTO ? std::min(propia, mb * 1048576.0) : mb * 1048576.0;
         tope_ = static_cast<int>(std::min(static_cast<double>(CAPAS * EXPERTOS), std::max(0.0, libre) / GpuExpertos::REGISTRO));
-        if (tope_ < 8) return apagar("la tarjeta no tiene memoria propia para expertos");
+        if (tope_ < 8) return apagar("la tarjeta no tiene memoria propia para el modelo; sigue el procesador");
         if (G_.reservar(8) < 8) return apagar("la tarjeta no dio memoria");
         if (!calibrar()) return apagar("la prueba al encender falló: " + G_.error);
         Z_.iniciar(CAPAS * EXPERTOS, 512);
