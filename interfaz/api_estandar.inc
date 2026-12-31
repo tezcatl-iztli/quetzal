@@ -71,7 +71,7 @@ static void api_completar(SOCKET c, const Peticion& pt) {
     std::string modelo;
     {
         std::lock_guard<std::mutex> g(m_modelos);
-        modelo = modelo_activo;
+        modelo = modelo_activo.empty() ? "quetzal" : modelo_activo;
     }
     const std::string base = "{\"id\":\"" + id + "\",\"created\":" + std::to_string(std::time(nullptr)) + ",\"model\":" + jstr(modelo) + ",\"object\":\"chat.completion";
     bool cabecera = false;
@@ -125,7 +125,7 @@ static void api_modelos(SOCKET c) {
     std::string r;
     {
         std::lock_guard<std::mutex> g(m_modelos);
-        r = modelo_activo;
+        r = modelo_activo.empty() ? "quetzal" : modelo_activo;
     }
     responder(c, 200, API_JSON, "{\"object\":\"list\",\"data\":[{\"id\":" + jstr(r) + ",\"object\":\"model\",\"owned_by\":\"quetzal\"}]}");
 }
