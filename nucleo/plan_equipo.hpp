@@ -100,7 +100,7 @@ inline Plan planificar(const perfil::Perfil& P, const Politica& R = {}, bool pes
         if (v.programa) continue;
         if (static_cast<double>(v.propia) / mb >= R.video_propia_min_mb) {
             L.probar_video = true, L.video = v.nombre;
-            L.avisos.push_back("tarjeta con " + perfil::gb(v.propia) + " propios (" + v.nombre + "): se probará si calcula más rápido y exacto que el procesador");
+            L.avisos.push_back("tarjeta con " + perfil::gb(v.propia) + " propios (" + v.nombre + "): se puede encender desde la página; el motor la compara con el procesador y sólo la usa si gana");
             break;
         }
     }

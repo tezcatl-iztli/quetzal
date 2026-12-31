@@ -3874,13 +3874,15 @@ struct GpuMotor {
         IDXGIFactory1* fab = nullptr;
         if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return "";
         std::string r;
+        SIZE_T mas = 0;
         for (UINT i = 0;; ++i) {
             IDXGIAdapter1* a = nullptr;
             if (fab->EnumAdapters1(i, &a) == DXGI_ERROR_NOT_FOUND || !a) break;
             DXGI_ADAPTER_DESC1 d{};
             a->GetDesc1(&d);
             a->Release();
-            if (!(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (d.VendorId == 0x1002 || d.VendorId == 0x10DE || d.VendorId == 0x8086 || d.VendorId == 0x5143) && r.empty()) {
+            if (!(d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) && (d.VendorId == 0x1002 || d.VendorId == 0x10DE || d.VendorId == 0x8086 || d.VendorId == 0x5143) && (r.empty() || d.DedicatedVideoMemory > mas)) {  // la de más memoria, la misma que elige encender()
+                mas = d.DedicatedVideoMemory;
                 char b[256];
                 const int n = WideCharToMultiByte(CP_UTF8, 0, d.Description, -1, b, sizeof b, nullptr, nullptr);
                 r = n > 1 ? std::string(b, static_cast<size_t>(n - 1)) : "tarjeta";
@@ -5305,8 +5307,27 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
     }
 }
 
+// docs/128: el puerto se prueba antes de cargar (cargar puede tardar minutos); se suelta y servidor lo vuelve a abrir al final
+static bool puerto_libre(int puerto) {
+    WSADATA w;
+    if (WSAStartup(MAKEWORD(2, 2), &w)) return true;  // que lo diga el servidor
+    const SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s == INVALID_SOCKET) return true;
+    BOOL excl = TRUE;
+    setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&excl), sizeof excl);
+    sockaddr_in dir{};
+    dir.sin_family = AF_INET, dir.sin_port = htons(static_cast<u_short>(puerto)), dir.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    const bool ok = bind(s, reinterpret_cast<sockaddr*>(&dir), sizeof dir) == 0;
+    closesocket(s);
+    return ok;
+}
+
 static int velocidad(const char* ruta, const char* rtok, const char* rtexto, size_t desde, int T0, int n, const OpcVel& op_dado) {
     OpcVel op = op_dado;
+    if (op.servidor && !puerto_libre(op.puerto)) {
+        std::printf("Quetzal: el puerto %d de este equipo ya lo usa otro programa (¿otro Quetzal abierto?). No se carga el modelo.\n", op.puerto);
+        return 1;
+    }
     if (!es_ngc(ruta) && !repartir_ram(op, false)) return 1;  // con un índice, después de abrirlo (docs/65)
     TokenizadorBPE tk;
     if (tokenizador(tk, rtok)) return 1;
@@ -5460,13 +5481,26 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     // (docs/28: hasta dos capas con lecturas en vuelo, la que se calcula y la predicha: 3·C peticiones)
     std::vector<HANDLE> eventos(static_cast<size_t>(3 * std::max(1, op.elastica ? 64 : op.cache)) + 1);
     for (auto& ev : eventos) ev = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+    // docs/128: un disco USB que se duerme o un tirón del disco no dejan al motor sin contestar: se reintenta y se dice el motivo
     auto leer_en = [&eventos](HANDLE h, uint64_t p, uint8_t* d, DWORD bytes) {
-        OVERLAPPED o{};
-        o.Offset = static_cast<DWORD>(p), o.OffsetHigh = static_cast<DWORD>(p >> 32), o.hEvent = eventos.back();
-        DWORD r = 0;
-        BOOL ok = ReadFile(h, d, bytes, &r, &o);
-        if (!ok && GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(h, &o, &r, TRUE);
-        return ok && r == bytes;
+        DWORD e = 0, r = 0;
+        for (int intento = 0; intento < 4; ++intento) {
+            if (intento) Sleep(static_cast<DWORD>(250 * intento));
+            OVERLAPPED o{};
+            o.Offset = static_cast<DWORD>(p), o.OffsetHigh = static_cast<DWORD>(p >> 32), o.hEvent = eventos.back();
+            r = 0;
+            BOOL ok = ReadFile(h, d, bytes, &r, &o);
+            if (!ok && GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(h, &o, &r, TRUE);
+            if (ok && r == bytes) {
+                if (intento) std::printf("[disco: una lectura falló (error %lu) y salió bien al intento %d]\n", static_cast<unsigned long>(e), intento + 1);
+                return true;
+            }
+            e = ok ? 0 : GetLastError();
+        }
+        std::printf("[disco: no se pudieron leer %lu bytes en la posición %llu (error %lu, leídos %lu) tras 4 intentos]\n", static_cast<unsigned long>(bytes), static_cast<unsigned long long>(p),
+                    static_cast<unsigned long>(e), static_cast<unsigned long>(r));
+        std::fflush(stdout);
+        return false;
     };
     const DWORD banderas = FILE_FLAG_NO_BUFFERING | FILE_FLAG_RANDOM_ACCESS | FILE_FLAG_OVERLAPPED;
     // peticiones en vuelo, cada una con el hueco (capa, hueco) que llena; pet_hueco: la petición viva de cada hueco.
@@ -5489,11 +5523,12 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     std::vector<int> pre_hueco(qwen4::EXPERTOS, -1), pre_lista;
     int pre_l = -1;
     uint64_t lotes = 0, en_lote = 0;
+    auto releer = [&](const Peticion& q) { return leer_en(q.h, static_cast<uint64_t>(q.o.OffsetHigh) << 32 | q.o.Offset, huecos + q.hueco * R, static_cast<DWORD>(R)); };  // docs/128
     auto esperar_peticion = [&](int k) {
         Peticion& q = peticiones[static_cast<size_t>(k)];
         if (!q.viva) return;
         DWORD r = 0;
-        if (!(GetOverlappedResult(q.h, &q.o, &r, TRUE) && r == R)) es_error = true;
+        if (!(GetOverlappedResult(q.h, &q.o, &r, TRUE) && r == R) && !releer(q)) es_error = true;
         q.viva = false;
         if (pet_hueco[q.hueco] == k) pet_hueco[q.hueco] = -1;
     };
@@ -5527,10 +5562,10 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         DWORD r = 0;
         ++lecturas;
         if (ReadFile(h, huecos + g * R, static_cast<DWORD>(R), &r, &q.o)) {  // terminó ya
-            if (r != R) es_error = true;
+            if (r != R && !releer(q)) es_error = true;
             q.viva = false;
         } else if (GetLastError() == ERROR_IO_PENDING) q.viva = true, pet_hueco[g] = k;
-        else es_error = true;
+        else if (!releer(q)) es_error = true;
     };
     // docs/107 §8: lectura adelantada para la lectura por capas. Los expertos de la lista de la capa se piden solapados,
     // de FL en FL, a un anillo propio (no a la caché de la generación); tomar(k) pide el k−1+FL (el hueco de k−1 ya se
@@ -5544,6 +5579,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         int l = -1;
         std::vector<int> lista;
     } fl;
+    auto fl_releer = [&](int s) { return leer_en(fl.h[s], static_cast<uint64_t>(fl.o[s].OffsetHigh) << 32 | fl.o[s].Offset, fl.mem + static_cast<size_t>(s) * R, static_cast<DWORD>(R)); };  // docs/128
     auto fl_pedir = [&](size_t k) {
         const int s = static_cast<int>(k % FL);
         const auto [h, p] = pos_experto(fl.l, fl.lista[k]);
@@ -5551,14 +5587,14 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         fl.o[s].Offset = static_cast<DWORD>(p), fl.o[s].OffsetHigh = static_cast<DWORD>(p >> 32), fl.o[s].hEvent = fl.ev[s];
         DWORD r = 0;
         ++lecturas;
-        if (ReadFile(h, fl.mem + static_cast<size_t>(s) * R, static_cast<DWORD>(R), &r, &fl.o[s])) fl.mal |= r != R, fl.viva[s] = false;
+        if (ReadFile(h, fl.mem + static_cast<size_t>(s) * R, static_cast<DWORD>(R), &r, &fl.o[s])) fl.mal |= r != R && !fl_releer(s), fl.viva[s] = false;
         else if (GetLastError() == ERROR_IO_PENDING) fl.viva[s] = true;
-        else fl.mal = true, fl.viva[s] = false;
+        else fl.mal |= !fl_releer(s), fl.viva[s] = false;
     };
     auto fl_esperar = [&](int s) {
         if (!fl.viva[s]) return;
         DWORD r = 0;
-        if (!(GetOverlappedResult(fl.h[s], &fl.o[s], &r, TRUE) && r == R)) fl.mal = true;
+        if (!(GetOverlappedResult(fl.h[s], &fl.o[s], &r, TRUE) && r == R) && !fl_releer(s)) fl.mal = true;
         fl.viva[s] = false;
     };
     auto fl_terminar = [&]() {
@@ -5639,6 +5675,20 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
         if (Q.cabida_expertos > 0) Q.cabida_expertos = nuevo;
         g_ela.s_peor = std::max(g_ela.s_peor, ahora() - a);
     };
+    // docs/128: tras un fallo de lectura que no se arregló, lo que haya en la caché no es de fiar: se vacía y la pasada siguiente
+    // vuelve a leer del disco. Antes el motor se quedaba contestando «fallo» hasta reiniciarlo.
+    auto recuperar = [&] {
+        if (!es_error || !op.servidor) return;  // en las medidas, un fallo sigue contando hasta el final
+        for (int k = 0; k < static_cast<int>(peticiones.size()); ++k) esperar_peticion(k);
+        for (int e : pre_lista) pre_hueco[e] = -1;
+        pre_lista.clear(), pre_l = -1;
+        const int C = cachec[0].C;
+        for (auto& c : cachec) c.iniciar(C, qwen4::EXPERTOS, c.pol, op.cache_h);
+        std::fill(pred_traido.begin(), pred_traido.end(), char(0));
+        es_error = false;
+        std::printf("[disco: caché de expertos vaciada tras el fallo; se vuelve a intentar]\n");
+    };
+    Q.al_empezar = recuperar;
     std::mt19937 az_ela(123);
     if (op.elastica && op.cache > 0) {
         MEMORYSTATUSEX m0{};
@@ -5676,7 +5726,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
             g_ela.otros_mb = otros;
             redimensionar(g_ela.R.decidir(cachec[0].C, l, t, otros));
         };
-        Q.al_empezar = [] { g_ela.paso(); };
+        Q.al_empezar = [recuperar] { recuperar(), g_ela.paso(); };
         if (op.elastica == 2) std::printf("caché de expertos con tamaños al azar en cada pasada (--ram-vaiven)\n");
         else
             std::printf("RAM elástica (docs/123): caché de expertos desde %d por capa; crece si sobran %.0f MB libres y suelta si quedan menos de %.0f\n", op.cache, g_ela.R.techo_mb + 2 * g_ela.R.p_mb,
@@ -5684,6 +5734,7 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
     }
     if (!op.expertos.empty() || ngc) {
         buf = static_cast<uint8_t*>(VirtualAlloc(nullptr, 8 * R, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        if (!buf) { std::printf("no hay memoria para leer los expertos\n"); return 1; }
         q9::Cabecera c{};
         if (ngc) {
             for (int l = 0; l < qwen4::CAPAS; ++l) {
@@ -5701,7 +5752,8 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                 bool primero = true;
                 for (const auto& [nombre_a, h] : hs) {
                     int8_t t[16];
-                    const bool hay = leer_en(h, 0, buf, 4096) && q4e::leer_niveles(buf, t);
+                    if (!leer_en(h, 0, buf, 4096)) { std::printf("no se puede leer la cabecera del archivo de expertos %s\n", F.ruta(nombre_a).c_str()); return 1; }  // docs/128: no es «sin tabla»
+                    const bool hay = q4e::leer_niveles(buf, t);
                     if (primero) {
                         g_hay_niveles4 = hay;
                         if (hay) std::memcpy(g_niveles4, t, 16);
@@ -7249,6 +7301,11 @@ static std::vector<std::string> argumentos_utf8() {
 int main(int argc, char** argv) {
     // docs/125: la interfaz lee lo que escribe el servidor; sin esto, si el motor se cae se pierden las últimas líneas
     if (argc > 1 && std::strcmp(argv[1], "servidor") == 0) std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::set_new_handler([] {  // docs/128: sin memoria, el proceso moría sin decir nada (en cualquier hilo)
+        static const char m[] = "\nQuetzal: se acabó la memoria del equipo. Cierra otros programas o usa menos RAM (--ram) y vuelve a abrirlo.\n";
+        std::fputs(m, stdout), std::fflush(stdout);
+        std::_Exit(3);
+    });
     // la piscina de hilos espera girando 500 µs por defecto; aquí, con lecturas del disco en otros hilos, 50 µs es
     // mejor (docs/18: 6,35 → 5,21 s por token). Se respeta NG_ESPERA_US si viene dada.
     if (!std::getenv("NG_ESPERA_US")) _putenv_s("NG_ESPERA_US", "50");
