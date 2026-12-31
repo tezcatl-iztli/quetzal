@@ -126,8 +126,11 @@ public:
         if (!f) { err = "no existe el punto " + std::to_string(n); return false; }
         P = Punto{};
         P.n = n;
+        bool marcado = false, entero = false;
         for (std::string l; std::getline(f, l);) {
-            if (l.rfind("#fecha\t", 0) == 0) P.fecha = l.substr(7);
+            if (l == "#formato\t2") marcado = true;
+            else if (l.rfind("#fin\t", 0) == 0) entero = std::strtoull(l.c_str() + 5, nullptr, 10) == P.e.size();
+            else if (l.rfind("#fecha\t", 0) == 0) P.fecha = l.substr(7);
             else if (l.rfind("#motivo\t", 0) == 0) P.motivo = l.substr(8);
             else if (l.size() > 2 && l[0] != '#') {
                 std::istringstream in(l);
@@ -139,6 +142,7 @@ public:
                 P.e.push_back(E);
             }
         }
+        if (marcado && !entero) { err = "el punto " + std::to_string(n) + " quedó cortado al guardarse"; return false; }
         return true;
     }
     std::vector<uint64_t> lista() const {
@@ -225,6 +229,8 @@ public:
             const std::wstring p = esp_ + L"\\" + e.rel, tmp = p + L".~punto";
             if (!CopyFileW(objeto(e.sha).c_str(), tmp.c_str(), FALSE)) { mal("falta el contenido guardado de " + u8(e.rel)); continue; }
             SetFileAttributesW(tmp.c_str(), FILE_ATTRIBUTE_NORMAL);
+            uint64_t nb = 0;
+            if (huella(tmp, nb) != e.sha) { mal("el contenido guardado de " + u8(e.rel) + " está dañado: se deja el de ahora"); DeleteFileW(tmp.c_str()); continue; }
             const DWORD at = GetFileAttributesW(p.c_str());
             if (at != INVALID_FILE_ATTRIBUTES && (at & FILE_ATTRIBUTE_READONLY)) SetFileAttributesW(p.c_str(), at & ~FILE_ATTRIBUTE_READONLY);
             if (MoveFileExW(tmp.c_str(), p.c_str(), MOVEFILE_REPLACE_EXISTING)) ++escritos;
@@ -317,8 +323,10 @@ private:
             std::string datos;
             std::vector<char> b(1 << 16);
             DWORD n = 0;
-            while (ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &n, nullptr) && n) datos.append(b.data(), n);
+            BOOL leido;
+            while ((leido = ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &n, nullptr)) && n) datos.append(b.data(), n);
             CloseHandle(f);
+            if (!leido) return {};
             bytes = datos.size();
             const std::string sha = ng::piezas::hex(ng::piezas::Sha256::de(datos.data(), datos.size()));
             const std::wstring dest = objeto(sha);
@@ -329,7 +337,8 @@ private:
             {
                 std::ofstream o(fs::path(tmp), std::ios::binary);
                 o.write(datos.data(), static_cast<std::streamsize>(datos.size()));
-                if (!o) return {};
+                o.close();
+                if (!o) { DeleteFileW(tmp.c_str()); return {}; }
             }
             if (!MoveFileExW(tmp.c_str(), dest.c_str(), 0)) { DeleteFileW(tmp.c_str()); if (GetFileAttributesW(dest.c_str()) == INVALID_FILE_ATTRIBUTES) return {}; }
             return sha;
@@ -342,11 +351,13 @@ private:
         DWORD n = 0;
         bytes = 0;
         bool ok = true;
-        while (ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &n, nullptr) && n) {
+        BOOL leido;
+        while ((leido = ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &n, nullptr)) && n) {
             s.poner(b.data(), n), bytes += n;
             DWORD w = 0;
             if (!WriteFile(o, b.data(), n, &w, nullptr) || w != n) { ok = false; break; }
         }
+        ok = ok && leido;
         CloseHandle(f), CloseHandle(o);
         if (!ok) { DeleteFileW(tmp.c_str()); return {}; }
         const std::string sha = ng::piezas::hex(s.final());
@@ -409,17 +420,21 @@ private:
         std::vector<char> b(1 << 20);
         DWORD n = 0;
         bytes = 0;
-        while (ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &n, nullptr) && n) s.poner(b.data(), n), bytes += n;
+        BOOL leido;
+        while ((leido = ReadFile(f, b.data(), static_cast<DWORD>(b.size()), &n, nullptr)) && n) s.poner(b.data(), n), bytes += n;
         CloseHandle(f);
+        if (!leido) return {};
         return ng::piezas::hex(s.final());
     }
     bool escribir_manifiesto(const Punto& P, std::string& err) const {
         const fs::path f = fs::path(dir_) / L"puntos" / nombre_punto(P.n), tmp = f.wstring() + L".tmp";
         {
             std::ofstream o(tmp, std::ios::binary);
-            o << "#punto\t" << P.n << "\n#fecha\t" << P.fecha << "\n#motivo\t" << P.motivo << "\n";
+            o << "#formato\t2\n#punto\t" << P.n << "\n#fecha\t" << P.fecha << "\n#motivo\t" << P.motivo << "\n";
             for (const auto& e : P.e) o << e.tipo << '\t' << e.bytes << '\t' << e.sha << '\t' << u8(e.rel) << '\n';
-            if (!o) { err = "no se pudo escribir el punto"; return false; }
+            o << "#fin\t" << P.e.size() << '\n';  // docs/128: sin esta línea, el punto quedó cortado y no se usa
+            o.close();
+            if (!o) { DeleteFileW(tmp.c_str()); err = "no se pudo escribir el punto (¿disco lleno?)"; return false; }
         }
         if (!MoveFileExW(tmp.c_str(), f.c_str(), MOVEFILE_REPLACE_EXISTING)) { err = "no se pudo guardar el punto"; return false; }
         return true;

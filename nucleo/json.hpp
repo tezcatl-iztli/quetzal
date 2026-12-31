@@ -33,12 +33,12 @@ struct Valor {
         if (tipo == Tipo::booleano) return b ? 1 : 0;
         if (tipo != Tipo::numero) return defecto;
         if (texto.find_first_of(".eE") == std::string::npos) return std::strtoll(texto.c_str(), nullptr, 10);
-        return static_cast<int64_t>(num);
+        return num >= -9.2e18 && num <= 9.2e18 ? static_cast<int64_t>(num) : defecto;  // fuera de rango, la conversión no está definida
     }
     uint64_t natural(uint64_t defecto = 0) const {
         if (tipo != Tipo::numero || (!texto.empty() && texto[0] == '-')) return defecto;
         if (texto.find_first_of(".eE") == std::string::npos) return std::strtoull(texto.c_str(), nullptr, 10);
-        return static_cast<uint64_t>(num);
+        return num >= 0 && num <= 1.8e19 ? static_cast<uint64_t>(num) : defecto;
     }
     // texto «plano» de un valor escalar (para los metadatos clave=valor)
     std::string plano() const {

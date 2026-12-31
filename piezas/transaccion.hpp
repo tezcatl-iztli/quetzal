@@ -1092,6 +1092,7 @@ public:
         if (p.post.existe ? !(estado_de(true, p.postimagen) == p.post) : !p.postimagen.empty()) return det::mal(error, "lo que se va a escribir no tiene la huella aprobada");
         if (p.clase < EDITAR || p.clase > DESHACER || (!p.pre.existe && !p.post.existe)) return det::mal(error, "propuesta sin sentido");
         if (!cerrar_pendiente(error)) return false;
+        if (cabeza_atrasada_ && !escribir_cabeza()) return det::mal(error, "no se puede escribir en el registro de deshacer (¿disco lleno?): no se toca nada");
         const RutaDentro rd = ruta_dentro_w(esp_, p.ruta);
         if (!rd.dentro || rd.canonica != p.ruta || rd.es_carpeta) return det::mal(error, "la ruta ya no queda dentro del espacio de trabajo o ha cambiado: " + rd.motivo);
         std::wstring rw;
@@ -1136,13 +1137,15 @@ public:
         }
         corte(3);
         std::string nota;
-        const uint8_t como = resolver(a, ok ? "" : e, nota);  // lo que diga el disco
+        bool igual = false;
+        const uint8_t como = resolver(a, ok ? "" : e, nota, ok, &igual);  // lo que diga el disco
         Asiento c;
         c.tipo = como, c.ref = n, c.tiempo = static_cast<uint64_t>(std::time(nullptr)), c.nota = nota;
-        if (!anadir(c, error)) return false;
+        std::string er;
+        if (!anadir(c, &er)) return det::mal(error, er + (como == HECHA ? " (el cambio sí se hizo; se anotará antes del siguiente)" : ""));
         corte(4);
-        escribir_cabeza();
-        if (como != HECHA) return det::mal(error, "no se pudo escribir: " + nota + " (el archivo sigue como estaba)");
+        escribir_cabeza();  // si falla, se repite antes de la siguiente transacción
+        if (como != HECHA) return det::mal(error, "no se pudo escribir: " + nota + (igual ? " (el archivo sigue como estaba)" : " (revisa el archivo: puede haber cambiado)"));
         if (numero) *numero = n;
         return true;
     }
@@ -1195,6 +1198,7 @@ private:
     std::wstring esp_, alm_;
     bool abierto_ = false;
     std::string danado_;
+    bool cabeza_atrasada_ = false;  // hay asientos que la cabeza escrita todavía no ancla
     std::vector<Asiento> asientos_;
     Arbol arbol_;
 
@@ -1254,17 +1258,38 @@ private:
 #ifdef _WIN32
         std::FILE* f = _wfopen(largo(alm_ + NG_SEP L"registro.ngr").c_str(), L"ab");
         if (!f) return det::mal(error, "no se puede abrir el registro");
-        const bool ok = escribir_paso(f, p) && _commit(_fileno(f)) == 0;
+        const long long habia = _fseeki64(f, 0, SEEK_END) == 0 ? _ftelli64(f) : -1;
+        bool ok = habia >= 0 && escribir_paso(f, p) && std::fflush(f) == 0 && _commit(_fileno(f)) == 0;
 #else
         std::FILE* f = std::fopen(a_u8(alm_ + NG_SEP L"registro.ngr").c_str(), "abe");
         if (!f) return det::mal(error, "no se puede abrir el registro");
-        const bool ok = escribir_paso(f, p) && std::fflush(f) == 0 && ::fsync(::fileno(f)) == 0;
+        const long long habia = ::fseeko(f, 0, SEEK_END) == 0 ? static_cast<long long>(::ftello(f)) : -1;
+        bool ok = habia >= 0 && escribir_paso(f, p) && std::fflush(f) == 0 && ::fsync(::fileno(f)) == 0;
 #endif
         std::fclose(f);
-        if (!ok) return det::mal(error, "no se pudo anotar en el registro");
+        if (!ok) {  // sin restos: lo que se anotara detrás de un asiento a medias dejaría el registro ilegible
+            if (habia >= 0 && !recortar(static_cast<uint64_t>(habia))) abierto_ = false, danado_ = "quedó un asiento a medias en el registro: vuelve a abrir Quetzal";
+            return det::mal(error, "no se pudo anotar en el registro (¿disco lleno?)");
+        }
         arbol_.agregar_hash(p.hoja());
         asientos_.push_back(std::move(a));
+        cabeza_atrasada_ = true;
         return true;
+    }
+    bool recortar(uint64_t fin) const {
+        const std::wstring rr = alm_ + NG_SEP L"registro.ngr";
+#ifdef _WIN32
+        HANDLE h = CreateFileW(largo(rr).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        LARGE_INTEGER z{};
+        z.QuadPart = static_cast<LONGLONG>(fin);
+        const bool ok = h != INVALID_HANDLE_VALUE && SetFilePointerEx(h, z, nullptr, FILE_BEGIN) && SetEndOfFile(h) && FlushFileBuffers(h);
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+#else
+        const int h = ::open(a_u8(rr).c_str(), O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+        const bool ok = h >= 0 && ::ftruncate(h, static_cast<off_t>(fin)) == 0 && ::fsync(h) == 0;
+        if (h >= 0) ::close(h);
+#endif
+        return ok;
     }
     // una intención que se quedó abierta en esta misma sesión (falló anotar su cierre): se cierra antes de seguir
     bool cerrar_pendiente(std::string* error) {
@@ -1278,20 +1303,25 @@ private:
         escribir_cabeza();
         return true;
     }
-    void escribir_cabeza() {
+    bool escribir_cabeza() {
         const std::string t = texto_cabeza(asientos_.size(), arbol_.raiz());
-        guardar(alm_ + NG_SEP L"registro.cabeza", t.data(), t.size());
+        const bool ok = guardar(alm_ + NG_SEP L"registro.cabeza", t.data(), t.size());
+        cabeza_atrasada_ = !ok;
+        return ok;
     }
     // ¿cómo quedó de verdad la intención `a`? HECHA si el archivo es la postimagen, ABORTADA si es la preimagen (o
-    // cualquier otra cosa, con nota)
-    uint8_t resolver(const Asiento& a, const std::string& fallo, std::string& nota) const {
+    // cualquier otra cosa, con nota). escrita: la escritura dio bien (si ahora no se puede leer, p. ej. por el antivirus, cuenta
+    // como hecha); igual: el archivo sigue siendo la preimagen
+    uint8_t resolver(const Asiento& a, const std::string& fallo, std::string& nota, bool escrita = false, bool* igual = nullptr) const {
         std::wstring rw;
         a_w(a.ruta, rw);
         std::string actual;
         const Lectura l = leer(rw, actual, tope_bytes);
         const Estado e = estado_de(l == Lectura::ok, actual);
         if (l != Lectura::error && e == a.post) return HECHA;
+        if (l == Lectura::error && escrita) return nota = "escrita, pero no se pudo releer para comprobarla", HECHA;
         if (l != Lectura::error && e == a.pre) {
+            if (igual) *igual = true;
             nota = fallo.empty() ? "no llegó a escribirse" : fallo;
             return ABORTADA;
         }
@@ -1333,19 +1363,9 @@ private:
         if (fin < reg.size()) {  // un asiento cortado al final: se aparta (no se borra) y se recorta el archivo ahí
             const std::string cola = reg.substr(fin);
             crear_carpetas(alm_ + NG_SEP L"colas_rotas");
-            guardar(alm_ + NG_SEP L"colas_rotas" NG_SEP L"cola_" + std::to_wstring(asientos_.size()) + L"_" + std::to_wstring(NG_TIC()), cola.data(), cola.size());
-#ifdef _WIN32
-            HANDLE h = CreateFileW(largo(rr).c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-            LARGE_INTEGER z{};
-            z.QuadPart = static_cast<LONGLONG>(fin);
-            const bool ok = h != INVALID_HANDLE_VALUE && SetFilePointerEx(h, z, nullptr, FILE_BEGIN) && SetEndOfFile(h) && FlushFileBuffers(h);
-            if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
-#else
-            const int h = ::open(a_u8(rr).c_str(), O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
-            const bool ok = h >= 0 && ::ftruncate(h, static_cast<off_t>(fin)) == 0 && ::fsync(h) == 0;
-            if (h >= 0) ::close(h);
-#endif
-            if (!ok) return danado_ = "no se pudo recortar un asiento cortado", false;
+            if (!guardar(alm_ + NG_SEP L"colas_rotas" NG_SEP L"cola_" + std::to_wstring(asientos_.size()) + L"_" + std::to_wstring(NG_TIC()), cola.data(), cola.size()))
+                return danado_ = "no se pudo apartar un asiento cortado (¿disco lleno?)", false;
+            if (!recortar(fin)) return danado_ = "no se pudo recortar un asiento cortado", false;
         }
         if (r.abierta >= 0) {
             const Asiento a = asientos_[static_cast<size_t>(r.abierta)];

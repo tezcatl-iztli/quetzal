@@ -100,7 +100,8 @@ static std::string a_texto(const std::string& h, std::string& titulo) {
             for (const char* salta : {"script", "style", "noscript", "svg"})
                 if (et.rfind(salta, 0) == 0) {
                     const size_t z = hl.find(std::string("</") + salta, f);
-                    i = z == std::string::npos ? h.size() : hl.find('>', z) + 1;
+                    const size_t g = z == std::string::npos ? z : hl.find('>', z);  // docs/128: cortada ahí, find + 1 daba 0 y no acababa nunca
+                    i = g == std::string::npos ? h.size() : g + 1;
                     goto siguiente;
                 }
             for (const char* bloque : {"p", "/p", "br", "div", "/div", "li", "h1", "h2", "h3", "h4", "tr", "/tr", "/h1", "/h2", "/h3", "/h4"})

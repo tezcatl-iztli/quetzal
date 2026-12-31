@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
@@ -236,8 +237,10 @@ inline const char* nombre(Estado e) {
 }
 
 namespace detalle {
+// la ruta llega en UTF-8; en Windows un std::string se abriria con la codificacion del sistema y fallaria con acentos (docs/128)
+inline std::filesystem::path ruta_de(const std::string& r) { return std::filesystem::path(std::u8string(r.begin(), r.end())); }
 inline bool leer_todo(const std::string& r, Bytes& b) {
-    std::ifstream f(r, std::ios::binary);
+    std::ifstream f(ruta_de(r), std::ios::binary);
     if (!f) return false;
     b.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     return true;
@@ -248,13 +251,20 @@ inline bool escribir_todo(const std::string& r, const Bytes& b) {
     if (fd < 0) return false;
     size_t k = 0;
     while (k < b.size()) { const ssize_t w = ::write(fd, b.data() + k, b.size() - k); if (w <= 0) break; k += size_t(w); }
+    const bool bien = k == b.size() && ::fsync(fd) == 0;
     ::close(fd);
-    return k == b.size();
+    if (!bien) ::unlink(r.c_str());  // docs/128: una clave a medias se tomaría por la de otro equipo
+    return bien;
 #else
-    if (std::ifstream(r)) return false;  // nunca sobrescribe
-    std::ofstream f(r, std::ios::binary);
+    if (std::ifstream(ruta_de(r))) return false;  // nunca sobrescribe
+    std::ofstream f(ruta_de(r), std::ios::binary);
     f.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));
-    return static_cast<bool>(f);
+    f.close();  // docs/128: con el disco lleno el fallo sale al vaciar
+    Bytes v;
+    if (f && leer_todo(r, v) && v == b) return true;
+    std::error_code ec;
+    std::filesystem::remove(ruta_de(r), ec);
+    return false;
 #endif
 }
 static const char cabecera[4] = {'Q', 'Z', 'S', '1'};

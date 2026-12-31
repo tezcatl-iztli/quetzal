@@ -698,7 +698,7 @@ struct Lexico {
             o->t = Obj::cad;
             std::string h;
             while (i < s.size() && s[i] != '>') { if (std::isxdigit(static_cast<unsigned char>(s[i]))) h += s[i]; ++i; }
-            ++i;
+            if (i < s.size()) ++i;
             if (h.size() % 2) h += '0';
             for (size_t k = 0; k < h.size(); k += 2) o->s += static_cast<char>(std::strtol(h.substr(k, 2).c_str(), nullptr, 16));
         } else if (c == '[') {
@@ -780,6 +780,7 @@ struct Doc {
                 const int pred = static_cast<int>(num(get(pa, "Predictor"), 1));
                 if (pred >= 10) {
                     const int cols = static_cast<int>(num(get(pa, "Columns"), 1)), col = static_cast<int>(num(get(pa, "Colors"), 1)), bpc = static_cast<int>(num(get(pa, "BitsPerComponent"), 8));
+                    if (cols < 1 || cols > (1 << 20) || col < 1 || col > 32 || bpc < 1 || bpc > 16) return false;  // docs/128
                     const size_t bpp = std::max(1, col * bpc / 8), fila = static_cast<size_t>((cols * col * bpc + 7) / 8);
                     std::string o2, prev(fila, '\0');
                     for (size_t p = 0; p + 1 + fila <= r.size(); p += 1 + fila) {
@@ -1233,7 +1234,17 @@ inline bool es_documento(std::string ext) {
     static const std::set<std::string> E = {".pdf", ".docx", ".docm", ".xlsx", ".xlsm", ".pptx", ".pptm", ".odt", ".ods", ".odp", ".epub"};
     return E.count(ext) > 0;
 }
+inline bool a_texto_(const std::string& bytes, std::string ext, std::string& t, std::string& err);
+// docs/128: un documento roto no tira el programa
 inline bool a_texto(const std::string& bytes, std::string ext, std::string& t, std::string& err) {
+    try {
+        return a_texto_(bytes, std::move(ext), t, err);
+    } catch (const std::exception& e) {
+        err = std::string("el documento está dañado o es demasiado grande (") + e.what() + ")";
+        return false;
+    }
+}
+inline bool a_texto_(const std::string& bytes, std::string ext, std::string& t, std::string& err) {
     for (auto& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     t.clear(), err.clear();
     if (ext == ".pdf") return pdf::a_texto(bytes, t, err);

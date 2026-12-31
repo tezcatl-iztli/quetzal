@@ -260,13 +260,18 @@ inline DWORD abrir_objeto(const std::wstring& r) { return poner_etiqueta_sddl(r,
 inline std::string huella_de(const std::wstring& r, bool& existe) {
     std::ifstream f(fs::path(r), std::ios::binary);
     existe = static_cast<bool>(f);
-    if (!f) return "-";
+    if (!f) {  // docs/128: «no se puede leer» no es «no existe»
+        const DWORD at = GetFileAttributesW(r.c_str()), e = GetLastError();
+        existe = at != INVALID_FILE_ATTRIBUTES || (e != ERROR_FILE_NOT_FOUND && e != ERROR_PATH_NOT_FOUND);
+        return existe ? "?" : "-";
+    }
     ng::piezas::Sha256 s;
     std::vector<char> b(1 << 20);
     while (f) {
         f.read(b.data(), static_cast<std::streamsize>(b.size()));
         if (f.gcount() > 0) s.poner(b.data(), static_cast<size_t>(f.gcount()));
     }
+    if (f.bad()) return "?";
     return ng::piezas::hex(s.final());
 }
 
@@ -355,6 +360,7 @@ public:
             bool existe = false;
             A.pre = huella_de(A.ruta, existe);
             if (!existe) continue;
+            if (A.pre == "?") { error = "no se puede leer «" + a_utf8(A.ruta) + "» (¿lo tiene abierto otro programa?): sin su copia no se podría deshacer."; return false; }
             bytes += fs::file_size(fs::path(A.ruta), ec);
             if (bytes > O.max_bytes) { error = "la huella pasa de " + std::to_string(O.max_bytes >> 20) + " MB"; return false; }
             A.copia = almacen + L"\\pre\\" + std::to_wstring(i) + L".bin";
@@ -382,18 +388,32 @@ public:
     bool abrir(std::string& error, PSID contenedor = nullptr) {
         if (estado != "preparada") { error = "la huella no está preparada"; return false; }
         con_contenedor = contenedor != nullptr;
-        std::vector<std::wstring> puestas;
+        std::vector<std::wstring> puestas, creados;
         auto deshacer_puestas = [&] {
             for (auto& A : archivos) if (!A.sddl.empty() || A.marcador) for (const auto& p : puestas) if (p == A.ruta) poner_etiqueta_sddl(A.ruta, A.sddl);
             for (auto& K : carpetas) for (const auto& p : puestas) if (p == K.ruta) poner_etiqueta_sddl(K.ruta, K.sddl);
+            // docs/128: también los permisos dados al contenedor y los marcadores que se hayan creado (sólo si siguen vacíos)
+            for (auto& A : archivos) if (!A.dacl.empty()) for (const auto& p : puestas) if (p == A.ruta) poner_dacl(A.ruta, A.dacl);
+            for (auto& K : carpetas) if (!K.dacl.empty()) for (const auto& p : puestas) if (p == K.ruta) poner_dacl(K.ruta, K.dacl);
+            for (const auto& m : creados) {
+                WIN32_FILE_ATTRIBUTE_DATA d{};
+                if (GetFileAttributesExW(m.c_str(), GetFileExInfoStandard, &d) && !d.nFileSizeHigh && !d.nFileSizeLow) DeleteFileW(m.c_str());
+            }
         };
+        // docs/128: primero se anota cómo está todo, ya como «abierta»: si Quetzal muere a partir de aquí, recuperar() lo devuelve
+        for (auto& K : carpetas)
+            if (!leer_etiqueta(K.ruta, K.sddl) || (contenedor && !leer_dacl(K.ruta, K.dacl))) { error = "no se pudieron leer los permisos de " + a_utf8(K.ruta); return false; }
+        for (auto& A : archivos)
+            if (A.declarado && !A.marcador && (!leer_etiqueta(A.ruta, A.sddl) || (contenedor && !leer_dacl(A.ruta, A.dacl)))) { error = "no se pudieron leer los permisos de " + a_utf8(A.ruta); return false; }
+        estado = "abierta";
+        if (!guardar()) { estado = "preparada", error = "no se pudo anotar qué permisos se iban a cambiar: no se cambió nada"; return false; }
+        const auto deshacer_todo = [&] { deshacer_puestas(), estado = "preparada", guardar(); };
         for (auto& K : carpetas) {
-            if (!leer_etiqueta(K.ruta, K.sddl)) { error = "no se pudo leer la etiqueta de " + a_utf8(K.ruta); deshacer_puestas(); return false; }
-            if (const DWORD e = abrir_objeto(K.ruta)) { error = "no se pudo abrir " + a_utf8(K.ruta) + " (error " + std::to_string(e) + ")"; deshacer_puestas(); return false; }
+            if (const DWORD e = abrir_objeto(K.ruta)) { error = "no se pudo abrir " + a_utf8(K.ruta) + " (error " + std::to_string(e) + ")"; deshacer_todo(); return false; }
             puestas.push_back(K.ruta);
             if (contenedor && (!leer_dacl(K.ruta, K.dacl) || poner_dacl(K.ruta, dacl_con_contenedor(K.dacl, contenedor, true)))) {
                 error = "no se pudo dar permiso al contenedor sobre " + a_utf8(K.ruta);
-                deshacer_puestas();
+                deshacer_todo();
                 return false;
             }
         }
@@ -401,20 +421,20 @@ public:
             if (!A.declarado) continue;
             if (A.marcador) {
                 HANDLE h = CreateFileW(A.ruta.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-                if (h == INVALID_HANDLE_VALUE) { error = "no se pudo crear el marcador " + a_utf8(A.ruta); deshacer_puestas(); return false; }
+                if (h == INVALID_HANDLE_VALUE) { error = "no se pudo crear el marcador " + a_utf8(A.ruta); deshacer_todo(); return false; }
                 CloseHandle(h);
+                creados.push_back(A.ruta);
             }
-            if (!leer_etiqueta(A.ruta, A.sddl)) { error = "no se pudo leer la etiqueta de " + a_utf8(A.ruta); deshacer_puestas(); return false; }
-            if (const DWORD e = abrir_objeto(A.ruta)) { error = "no se pudo abrir " + a_utf8(A.ruta) + " (error " + std::to_string(e) + ")"; deshacer_puestas(); return false; }
+            if (A.marcador && !leer_etiqueta(A.ruta, A.sddl)) { error = "no se pudo leer la etiqueta de " + a_utf8(A.ruta); deshacer_todo(); return false; }
+            if (const DWORD e = abrir_objeto(A.ruta)) { error = "no se pudo abrir " + a_utf8(A.ruta) + " (error " + std::to_string(e) + ")"; deshacer_todo(); return false; }
             puestas.push_back(A.ruta);
             if (contenedor && (!leer_dacl(A.ruta, A.dacl) || poner_dacl(A.ruta, dacl_con_contenedor(A.dacl, contenedor, false)))) {
                 error = "no se pudo dar permiso al contenedor sobre " + a_utf8(A.ruta);
-                deshacer_puestas();
+                deshacer_todo();
                 return false;
             }
         }
-        estado = "abierta";
-        guardar();
+        guardar();  // con los marcadores ya creados
         return true;
     }
     // Tras la orden: devuelve las etiquetas, quita la etiqueta baja a lo creado, apunta las posimágenes.
@@ -514,7 +534,9 @@ public:
         std::string distintos;
         for (const auto& A : archivos) {
             bool e = false;
-            if (huella_de(A.ruta, e) != A.post) distintos += " " + a_utf8(A.ruta);
+            const std::string h = huella_de(A.ruta, e);
+            if (h == "?") { error = "no se puede leer " + a_utf8(A.ruta) + " (¿lo tiene abierto otro programa?)"; return false; }
+            if (h != A.post && h != A.pre) distintos += " " + a_utf8(A.ruta);  // docs/128: lo que ya volvió en un intento anterior no cuenta como cambio
         }
         if (!distintos.empty()) { error = "no se deshace: cambió después de la orden:" + distintos; return false; }
         std::error_code ec;
@@ -522,7 +544,7 @@ public:
         size_t k = 0;
         for (const auto& A : archivos) {
             if (A.pre == "-") {  // no existía: se mueve al almacén (nunca se borra)
-                if (A.post != "-" && !MoveFileExW(A.ruta.c_str(), (almacen + L"\\creados\\" + std::to_wstring(k++) + L"_" + fs::path(A.ruta).filename().wstring()).c_str(), MOVEFILE_COPY_ALLOWED)) {
+                if (A.post != "-" && GetFileAttributesW(A.ruta.c_str()) != INVALID_FILE_ATTRIBUTES && !MoveFileExW(A.ruta.c_str(), (almacen + L"\\creados\\" + std::to_wstring(k++) + L"_" + fs::path(A.ruta).filename().wstring()).c_str(), MOVEFILE_COPY_ALLOWED)) {
                     error = "no se pudo apartar " + a_utf8(A.ruta);
                     return false;
                 }
@@ -615,14 +637,17 @@ private:
     }
     bool guardar() const {  // el manifiesto, por si hay que deshacer tras reiniciar (o mirar a mano)
         if (almacen.empty()) return false;
-        std::ofstream f(fs::path(almacen) / L"manifiesto.txt", std::ios::binary | std::ios::trunc);
+        const std::wstring m = (fs::path(almacen) / L"manifiesto.txt").wstring(), tmp = m + L".tmp";  // docs/128: aparte y de una vez
+        std::ofstream f(fs::path(tmp), std::ios::binary | std::ios::trunc);
         f << "NGHUELLA 1\nid " << id << "\nestado " << estado << "\n";
         f << "contenedor " << (con_contenedor ? 1 : 0) << "\n";
         for (const auto& K : carpetas) f << "carpeta\t" << a_utf8(K.ruta) << "\t" << a_utf8(K.sddl) << "\t" << a_utf8(K.dacl) << "\n";
         for (const auto& A : archivos)
             f << "archivo\t" << a_utf8(A.ruta) << "\t" << (A.declarado ? (A.marcador ? "nuevo" : "declarado") : "hijo") << "\t" << A.pre << "\t" << A.post << "\t" << a_utf8(A.copia) << "\t"
               << a_utf8(A.sddl) << "\t" << a_utf8(A.dacl) << "\n";
-        return static_cast<bool>(f.flush());
+        f.close();
+        if (!f) { DeleteFileW(tmp.c_str()); return false; }
+        return MoveFileExW(tmp.c_str(), m.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
     }
 };
 

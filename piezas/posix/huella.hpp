@@ -22,8 +22,6 @@
 #include "../transaccion.hpp"
 #include "confinamiento.hpp"
 
-#include <pwd.h>
-
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -55,7 +53,15 @@ inline Zonas zonas_por_defecto(const std::wstring& espacio, const std::wstring& 
     Z.espacio = a_ancho(fin(a_utf8(espacio)));
     std::string casa;
     if (const char* h = std::getenv("HOME"); h && *h) casa = h;
-    else if (const passwd* p = ::getpwuid(::geteuid()); p && p->pw_dir) casa = p->pw_dir;
+    else {  // a mano y no con getpwuid: en un programa estático carga bibliotecas del sistema, que pueden ser de otra versión
+        std::ifstream f("/etc/passwd");
+        const std::string yo = std::to_string(::geteuid());
+        for (std::string l; casa.empty() && std::getline(f, l);) {  // nombre:x:uid:gid:datos:carpeta:shell
+            std::vector<std::string> c(1);
+            for (const char x : l) if (x == ':') c.emplace_back(); else c.back() += x;
+            if (c.size() >= 6 && c[2] == yo) casa = c[5];
+        }
+    }
     casa = real(casa);
     if (casa.size() > 1) Z.permitidas.push_back(a_ancho(casa));
     for (const auto& e : extra) Z.permitidas.push_back(a_ancho(fin(a_utf8(e))));
