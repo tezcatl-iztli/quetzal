@@ -103,7 +103,8 @@ inline Zonas zonas_por_defecto(const std::wstring& espacio, const std::wstring& 
     if (!perfil.empty())  // credenciales, claves, navegadores y la configuración del sistema del usuario
         for (const wchar_t* s : {L"AppData\\Roaming\\Microsoft", L"AppData\\Local\\Microsoft", L"AppData\\Local\\Packages", L"AppData\\Roaming\\Mozilla", L"AppData\\Local\\Google",
                                  L"AppData\\Local\\BraveSoftware", L".ssh", L".gnupg", L".aws", L".azure", L".kube", L".docker", L".git-credentials", L".gitconfig",
-                                 L"AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", L"NTUSER.DAT"})
+                                 L"AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup", L"NTUSER.DAT",
+                                 L"AppData\\Local\\Programs", L"AppData\\Roaming\\npm", L"AppData\\Roaming\\Code", L".vscode"})  // docs/129: lo que se ejecuta solo o por su nombre
             Z.prohibidas.push_back(perfil + L"\\" + s);
     return Z;
 }
@@ -159,6 +160,12 @@ inline Clase clasificar(const Zonas& Z, const std::string& ruta_u8) {
             return no("el volumen no es NTFS (sin listas de acceso no hay protección)");
     }
     if (!Z.espacio.empty() && cuelga(f, Z.espacio)) { C.zona = Zona::trabajo; return C; }
+    {  // docs/129: el perfil de PowerShell corre solo al abrirlo, y Documentos puede estar en OneDrive: se mira por nombre
+        std::wstring antes;
+        std::wstringstream s(minus(f));
+        for (std::wstring c; std::getline(s, c, L'\\'); antes = c)
+            if ((c == L"windowspowershell" || c == L"powershell") && (antes == L"documents" || antes == L"documentos")) return no("es la carpeta del perfil de PowerShell, que se ejecuta sola");
+    }
     for (const auto& p : Z.prohibidas)
         if (cuelga(f, p)) return no("zona prohibida (sistema, programas, otros usuarios, credenciales o el propio Quetzal)");
     for (const auto& p : Z.permitidas)

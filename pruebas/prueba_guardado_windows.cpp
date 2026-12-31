@@ -1,7 +1,7 @@
 // Quetzal — pruebas/prueba_guardado_windows.cpp  (docs/128)
 // Lo que no debe perder datos: la clave del sello en una ruta con acentos, la huella (deshacer fuera de la carpeta de
 // trabajo) con archivos ocupados, los puntos de restauración cortados o dañados, y los documentos rotos.
-// Compilar: g++ -std=c++20 -O2 -Wall -Wextra -static pruebas/prueba_guardado_windows.cpp -o build/prueba_guardado.exe -lcrypt32 -lbcrypt -ladvapi32 -luserenv
+// Compilar: g++ -std=c++20 -O2 -msse4.2 -Wall -Wextra -static pruebas/prueba_guardado_windows.cpp -o build/prueba_guardado.exe -lcrypt32 -lbcrypt -ladvapi32 -luserenv
 // Uso: prueba_guardado.exe    (trabaja en una carpeta nueva dentro de %TEMP%\quetzal_pruebas; no borra nada)
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00  // AppContainer
@@ -141,6 +141,15 @@ int main() {
         T::Transacciones v;
         v.activa = true;
         ver(v.abrir(e8, a8, &err) && poner_t(v, "6") && v.verificar(&err, true), "transacciones: un asiento cortado se aparta y el registro sigue sirviendo");
+    }
+    {  // docs/129: lo que se ejecuta solo no lo toca el agente (sólo se clasifica: no se escribe nada en el perfil)
+        const std::wstring p = fs::path(std::getenv("USERPROFILE")).wstring();
+        const auto Z = huella::zonas_por_defecto((base / "trabajo").wstring(), (base / "programa").wstring(), (base / "datos").wstring());
+        const auto zona = [&](const wchar_t* s) { return huella::clasificar(Z, puntos::u8(p + L"\\" + s)).zona; };
+        for (const wchar_t* s : {L"Documents\\WindowsPowerShell\\profile.ps1", L"Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1", L"OneDrive\\Documentos\\WindowsPowerShell\\Modules\\x\\x.psm1",
+                                 L"documents\\windowspowershell", L"AppData\\Local\\Programs\\x\\x.exe", L"AppData\\Roaming\\npm\\x.cmd", L"AppData\\Roaming\\Code\\User\\settings.json", L".vscode\\extensions\\x.js"})
+            ver(zona(s) == huella::Zona::prohibida, ("zonas: prohibida " + puntos::u8(s)).c_str());
+        ver(zona(L"Documents\\cartas\\uno.txt") == huella::Zona::usuario && zona(L"Documents\\apuntes\\PowerShell\\uno.txt") == huella::Zona::usuario, "zonas: los documentos del usuario siguen permitidos");
     }
     std::printf("%d bien, %d mal\n", bien, mal);
     return mal != 0;
