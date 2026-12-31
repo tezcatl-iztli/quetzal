@@ -139,6 +139,7 @@ struct Opc {
     // docs/114: --sello si: la primera ejecución en un equipo crea la clave de la instalación (DPAPI, atada a esta cuenta y
     // a la huella del equipo) y las pláticas, la memoria y las aprobaciones de conectores se guardan cifradas con ella.
     // Copiada a otro equipo, lo de allá se aparta (sin borrar) y la instalación empieza como nueva.
+    bool api = false;  // --api si: /v1/chat/completions en 127.0.0.1 (docs/128)
     bool sello = false;
     // docs/120: --video si: si el equipo tiene tarjeta con memoria propia (plan_equipo.hpp) o se pide GPU en la página, el motor
     // (≥134) reparte los expertos entre la tarjeta y el procesador, lo mide y se queda con lo más rápido
@@ -4367,6 +4368,7 @@ static std::string recordar(const std::string& id, bool& agente) {
     return r;
 }
 
+#include "api_estandar.inc"
 static void atender(SOCKET c) {
     ng::espera_socket(c, SO_RCVTIMEO, 30000), ng::espera_socket(c, SO_SNDTIMEO, 60000);  // docs/130: quien deja de leer no retiene a Quetzal
     BOOL nd = TRUE;
@@ -4742,7 +4744,9 @@ static void atender(SOCKET c) {
             if (ok) responder(c, 200, tipo, bytes);
             else responder(c, 404, TXT, "no está\n");
         }
-    } else if (pt.metodo == "POST" && pt.ruta == "/api/chat") chat(c, pt);
+    } else if (O.api && pt.metodo == "POST" && pt.ruta == "/v1/chat/completions") api_completar(c, pt);
+    else if (O.api && pt.metodo == "GET" && pt.ruta == "/v1/models") api_modelos(c);
+    else if (pt.metodo == "POST" && pt.ruta == "/api/chat") chat(c, pt);
     else if (pt.metodo == "POST" && pt.ruta == "/api/nueva") {
         Valor v;
         const std::string id = ng::json::leer(pt.cuerpo, v) ? cad(v["id"]) : "";
@@ -4985,6 +4989,7 @@ int main(int argc, char** argv) {
         else if (a == "--continuar") O.continuar = std::clamp(std::atoi(argv[i + 1]), 0, 8);  // docs/106 (A5)
         else if (a == "--cifras") O.cifras = std::string(argv[i + 1]) == "si";               // docs/106 (A6)
         else if (a == "--creativa") O.creativa = std::clamp(std::atof(argv[i + 1]), 0.0, 1.5);  // docs/106 §16
+        else if (a == "--api") O.api = std::string(argv[i + 1]) == "si";  // docs/128
         else if (a == "--sello") O.sello = std::string(argv[i + 1]) == "si";                    // docs/114
         else if (a == "--video") O.video = std::string(argv[i + 1]) == "si";                    // docs/120
         else if (a == "--calidad") O.calidad = std::string(argv[i + 1]) == "auto";              // docs/123
