@@ -13,6 +13,7 @@
 // 2^(±1/512) (± 0,14 %), y el cociente de dos pesos 2^(±1/256) (± 0,27 %), respecto a la softmax exacta; la tabla de
 // 2^(−k/256) añade ≤ 2^−32 relativo y los pesos con d < −32·256 (prob < 2^−32 del mejor) se toman como 0.
 #pragma once
+#include "../nucleo/mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -45,7 +46,7 @@ inline uint64_t splitmix64(uint64_t x) {
 inline const uint32_t* tabla_exp2() {
     static const auto T = [] {
         std::vector<uint32_t> t(256);
-        for (int k = 0; k < 256; ++k) t[k] = static_cast<uint32_t>(std::llround(std::exp2(-static_cast<long double>(k) / 256.0L) * 4294967295.0L));
+        for (int k = 0; k < 256; ++k) t[k] = static_cast<uint32_t>(std::llround(static_cast<long double>(ng::mates::exp(-static_cast<double>(k) / 256.0 * ng::mates::d::LN2_A)) * 4294967295.0L));
         return t;
     }();
     return T.data();

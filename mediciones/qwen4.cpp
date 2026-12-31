@@ -30,6 +30,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "../nucleo/mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <winsock2.h>  // docs/66 (antes que windows.h)
 #include <ws2tcpip.h>
 #else
@@ -620,7 +621,7 @@ static int editar(int argc, char** argv) {
     if (!logp_caso(ce, Le0)) return 1;
     for (size_t i = 0; i < ev.size(); ++i)
         if (!logp_caso(ce_ev[i], L0[i])) return 1;
-    std::printf("antes: log p del objetivo en la editada %.3f (p = %.4f); en %zu más, media %.3f\n", Le0, std::exp(Le0), ev.size(),
+    std::printf("antes: log p del objetivo en la editada %.3f (p = %.4f); en %zu más, media %.3f\n", Le0, ng::mates::exp(Le0), ev.size(),
                 std::accumulate(L0.begin(), L0.end(), 0.0) / L0.size());
     // ---- pasada con cinta de las filas del objetivo, semillas de log p y gradiente en la fila del sujeto
     const int T = ce.n + ce.m - 1, W = std::max(2, ce.m), s = ce.n - 1, ws = s - (T - W);
@@ -683,7 +684,7 @@ static int editar(int argc, char** argv) {
     const double no = norma(o0);
     double lr = 0.25 * no, Lprev = L;
     std::vector<float> dprev = delta;
-    std::printf("\npaso  log p obj.   p      ‖δ‖/‖o‖\n   0  %9.4f  %.4f  0\n", L, std::exp(L));
+    std::printf("\npaso  log p obj.   p      ‖δ‖/‖o‖\n   0  %9.4f  %.4f  0\n", L, ng::mates::exp(L));
     for (int it = 1; it <= 12; ++it) {
         const auto& g = g_o[capa];
         const double ng_ = norma(g);
@@ -698,9 +699,9 @@ static int editar(int argc, char** argv) {
         } else
             lr *= 1.2;
         Lprev = L;
-        std::printf("%4d  %9.4f  %.4f  %.3f\n", it, L, std::exp(L), norma(delta) / no);
+        std::printf("%4d  %9.4f  %.4f  %.3f\n", it, L, ng::mates::exp(L), norma(delta) / no);
         std::fflush(stdout);
-        if (std::exp(L / ce.m) > 0.95) break;
+        if (ng::mates::exp(L / ce.m) > 0.95) break;
     }
     Q.al_compartido = nullptr, Q.cinta = false, Q.cinta_filas = 1, capa_d = -1;
     // ---- claves del control (y la corrida base del control: rutas y log p)
@@ -722,7 +723,7 @@ static int editar(int argc, char** argv) {
         if (!Q.cabeza(x, c_T, std::vector<int>(ids.begin() + 1, ids.end()), lp, mj)) return false;
         double sum = 0;
         for (double v : lp) sum += v;
-        ppl_c = std::exp(-sum / c_T);
+        ppl_c = ng::mates::exp(-sum / c_T);
         return true;
     };
     double ppl0 = 0;
@@ -789,11 +790,11 @@ static int editar(int argc, char** argv) {
         Q.al_compartido = nullptr;
         int mejora = 0;
         for (size_t i = 0; i < ev.size(); ++i) mejora += L1[i] > L0[i];
-        std::printf("editada: log p %.3f → %.3f (p %.4f → %.4f)\n", Le0, Le, std::exp(Le0), std::exp(Le));
+        std::printf("editada: log p %.3f → %.3f (p %.4f → %.4f)\n", Le0, Le, ng::mates::exp(Le0), ng::mates::exp(Le));
         std::printf("las otras %zu: log p medio %.3f → %.3f; suben %d; p media %.4f → %.4f\n", ev.size(), std::accumulate(L0.begin(), L0.end(), 0.0) / L0.size(),
                     std::accumulate(L1.begin(), L1.end(), 0.0) / L1.size(), mejora,
-                    std::accumulate(L0.begin(), L0.end(), 0.0, [](double a, double b) { return a + std::exp(b); }) / L0.size(),
-                    std::accumulate(L1.begin(), L1.end(), 0.0, [](double a, double b) { return a + std::exp(b); }) / L1.size());
+                    std::accumulate(L0.begin(), L0.end(), 0.0, [](double a, double b) { return a + ng::mates::exp(b); }) / L0.size(),
+                    std::accumulate(L1.begin(), L1.end(), 0.0, [](double a, double b) { return a + ng::mates::exp(b); }) / L1.size());
         double ppl1 = 0;
         std::vector<std::vector<int>> rutas1;
         if (!control(gancho, ppl1, rutas1)) return 1;
@@ -1255,7 +1256,7 @@ static int editar2(int argc, char** argv) {
     const int m0 = aj[0].m;
     std::printf("\nascenso: %s, lr %g%s", optim.c_str(), lr, radio > 0 ? "" : "\n");
     if (radio > 0) std::printf(", ‖u_l‖ ≤ %g\n", radio);
-    std::printf("\npaso  J (Σ log p medio)  p por token  ‖δ‖/‖o‖ por capa\n   0  %9.4f  %.4f\n", J, std::exp(J / m0));
+    std::printf("\npaso  J (Σ log p medio)  p por token  ‖δ‖/‖o‖ por capa\n   0  %9.4f  %.4f\n", J, ng::mates::exp(J / m0));
     std::fflush(stdout);
     // gradiente en u: r_l · media de ∂J/∂o
     auto grad_u = [&](const std::vector<Grad>& G) {
@@ -1287,7 +1288,7 @@ static int editar2(int argc, char** argv) {
         return true;
     };
     auto linea = [&](int it, double Jm, const char* nota) {
-        std::printf("%4d  %9.4f  %.4f  %s", it, Jm, std::exp(Jm / m0), nota);
+        std::printf("%4d  %9.4f  %.4f  %s", it, Jm, ng::mates::exp(Jm / m0), nota);
         for (int l : capas) std::printf(" %d:%.3f", l, norma(u[l]));
         std::printf("\n");
         std::fflush(stdout);
@@ -1324,7 +1325,7 @@ static int editar2(int argc, char** argv) {
                 u = u_prev, poner(), lr *= 0.5;
                 linea(it, J, "(retrocede) ");
             }
-            if (std::exp(J_mejor / m0) > (optim == "retro" ? 0.9 : 0.95) || lr < 1e-3) break;
+            if (ng::mates::exp(J_mejor / m0) > (optim == "retro" ? 0.9 : 0.95) || lr < 1e-3) break;
         }
     } else if (optim == "adam") {
         std::vector<std::vector<double>> m1(NL), m2(NL);
@@ -1349,7 +1350,7 @@ static int editar2(int argc, char** argv) {
             if (J > J_mejor) J_mejor = J, u_mejor = u, mejor_es_actual = true;
             else mejor_es_actual = false;
             linea(it, J, cruza ? "(cruza celda) " : "");
-            if (std::exp(J_mejor / m0) > 0.95) break;
+            if (ng::mates::exp(J_mejor / m0) > 0.95) break;
         }
     } else {  // rc: región de confianza (maximizar J ⇔ minimizar f = −J), Steihaug–Toint
         double Delta = lr;
@@ -1452,7 +1453,7 @@ static int editar2(int argc, char** argv) {
             } else
                 u = u_prev, poner();
             linea(it, J, nota);
-            if (std::exp(J / m0) > 0.95 || Delta < 1e-4) break;
+            if (ng::mates::exp(J / m0) > 0.95 || Delta < 1e-4) break;
         }
         std::printf("productos Hessiano-vector: %ld (cruzan celda %ld)\n", hvp, hvp_cruza);
     }
@@ -1493,7 +1494,7 @@ static int editar2(int argc, char** argv) {
     const bool okc = control(lp0, rutas0);
     modo = 0;
     if (!okc) return 1;
-    std::printf("\ncontrol: %d tokens desde el byte %zu, perplejidad base %.4f\n", c_T, c_desde, std::exp(-media(lp0)));
+    std::printf("\ncontrol: %d tokens desde el byte %zu, perplejidad base %.4f\n", c_T, c_desde, ng::mates::exp(-media(lp0)));
     std::vector<std::vector<double>> val(NL), vec(NL);
     for (int l : capas) {
         std::vector<double> C(static_cast<size_t>(NI) * NI, 0.0);
@@ -1531,7 +1532,7 @@ static int editar2(int argc, char** argv) {
             std::vector<std::vector<int>> rx;
             if (!pasar(claves_desde[s], claves_T, lpx, rx)) { modo = 0; return 1; }
             for (int l : capas) Kh[l].insert(Kh[l].end(), Kc[l].begin(), Kc[l].end());
-            std::printf("claves fuera de la muestra: %d tokens desde el byte %zu (perplejidad %.4f)\n", claves_T, claves_desde[s], std::exp(-media(lpx)));
+            std::printf("claves fuera de la muestra: %d tokens desde el byte %zu (perplejidad %.4f)\n", claves_T, claves_desde[s], ng::mates::exp(-media(lpx)));
         }
         modo = 0;
         Kc = Kc_control;  // las variantes miden s en el control con sus propias claves
@@ -1654,12 +1655,12 @@ static int editar2(int argc, char** argv) {
             if (presupuesto <= E0) mu_b = 0;
             else if (presupuesto >= Einf) mu_b = hi;
             else {
-                double a = std::log(1e-10 * dmax), b = std::log(hi);
+                double a = ng::mates::log(1e-10 * dmax), b = ng::mates::log(hi);
                 for (int it = 0; it < 80; ++it) {
                     const double c = 0.5 * (a + b);
-                    (energia(std::exp(c)) < presupuesto ? a : b) = c;
+                    (energia(ng::mates::exp(c)) < presupuesto ? a : b) = c;
                 }
-                mu_b = std::exp(0.5 * (a + b));
+                mu_b = ng::mates::exp(0.5 * (a + b));
             }
             std::printf("  presupuesto %.4g: energía prevista con μ = 0 (mínimo daño) %.4g, con μ → ∞ (P = I) %.4g; μ = %.4g (%.3g·λmáx), energía %.4g\n",
                         presupuesto, E0, Einf, mu_b, mu_b / dmax, energia(mu_b));
@@ -1924,9 +1925,9 @@ static int editar2(int argc, char** argv) {
             std::printf("\n");
         }
         std::printf("ajuste: log p %.3f → %.3f; primero acertado %d → %d de %d; p media por token %.4f → %.4f\n", media(La0), media(La1), ta0, ta1, n_aj,
-                    std::exp(media(La0) / m0), std::exp(media(La1) / m0));
+                    ng::mates::exp(media(La0) / m0), ng::mates::exp(media(La1) / m0));
         std::printf("evaluación (no vistas): log p %.3f → %.3f (suben %d de %d); primero acertado %d → %d; p media por token %.4f → %.4f\n", media(Le0), media(Le1),
-                    sube, n_eval, te0, te1, std::exp(media(Le0) / m0), std::exp(media(Le1) / m0));
+                    sube, n_eval, te0, te1, ng::mates::exp(media(Le0) / m0), ng::mates::exp(media(Le1) / m0));
         // prueba pareada del control por bloques de 64
         const int nb = c_T / 64;
         std::vector<double> bm(nb, 0.0);
@@ -1946,7 +1947,7 @@ static int editar2(int argc, char** argv) {
                 cambian += a != b, ++total;
             }
         std::printf("control: perplejidad %.4f → %.4f (%+.2f %%); Δ log p medio %+.5f, error típico %.5f, z = %+.2f; rutas cambiadas %ld de %ld → %s\n",
-                    std::exp(-media(lp0)), std::exp(-media(lp1)), 100 * (std::exp(media(lp0) - media(lp1)) - 1), mb, se, z, cambian, total,
+                    ng::mates::exp(-media(lp0)), ng::mates::exp(-media(lp1)), 100 * (ng::mates::exp(media(lp0) - media(lp1)) - 1), mb, se, z, cambian, total,
                     z >= -2 ? "ACEPTADA (el control no empeora de forma medible)" : "rechazada (el control empeora)");
         std::fflush(stdout);
         if (!guardar_parche.empty() && !reparto && z >= -2) {  // 2026-12-12: el parche local
@@ -2520,7 +2521,7 @@ static int informe_ppl(qwen4::Modelo& Q, TokenizadorBPE& tk, const std::vector<i
         PV.calibrar(std::vector<double>(sorpresa.begin(), sorpresa.begin() + ini_alarma));
         desc_cal = "calibración: los " + std::to_string(ini_alarma) + " primeros tokens de este texto";
     }
-    const double umbral_alarma = std::log(op.alarma_c);
+    const double umbral_alarma = ng::mates::log(op.alarma_c);
     int primera_alarma = -1;
     for (int t = ini_alarma; t < T; ++t) {
         pval[t] = PV.p(sorpresa[t]);
@@ -2543,7 +2544,7 @@ static int informe_ppl(qwen4::Modelo& Q, TokenizadorBPE& tk, const std::vector<i
         std::snprintf(lin, sizeof lin, fmt, args...);
         res += lin;
     };
-    anotar("%d tokens: perplejidad %.3f, acierto del primero %.1f %%\n", T, std::exp(-slp / T), 100.0 * acierto / T);
+    anotar("%d tokens: perplejidad %.3f, acierto del primero %.1f %%\n", T, ng::mates::exp(-slp / T), 100.0 * acierto / T);
     anotar("certificado del argmax (d = %d): %d firmes de %d; holgura mínima de los firmes (margen / cota) %.3g\n", dcert, firmes, cert_hechos, min_holgura);
     anotar("tiempos: pasada larga %.1f s (%d filas); %d pasadas de una fila %.2f s cada una", t_larga, corte, N, N ? t_pasos / N : 0.0);
     if (con_informe && N) anotar(", su lm_head %.2f s y atribución %.2f s por posición", t_cab / N, t_atr / N);
@@ -2577,7 +2578,7 @@ static int informe_ppl(qwen4::Modelo& Q, TokenizadorBPE& tk, const std::vector<i
         std::string s;
         for (int k = 0; k < f.ntop; ++k) {
             char b[32];
-            std::snprintf(b, sizeof b, ":%.4f", std::exp(f.top_z[k] - f.lse()));
+            std::snprintf(b, sizeof b, ":%.4f", ng::mates::exp(f.top_z[k] - f.lse()));
             s += (k ? "|" : "") + pieza_vis(tk, f.top_id[k]) + b;
         }
         return s;
@@ -2589,7 +2590,7 @@ static int informe_ppl(qwen4::Modelo& Q, TokenizadorBPE& tk, const std::vector<i
     std::fprintf(flen, "pos\tcapa\tmejor\tp_mejor\trango_elegido\tkl\ttop5\n");
     for (int t = 0; t < T; ++t) {
         const auto& f = F[t];
-        const double lse = f.lse(), lp = f.z_obj - lse, pm = std::exp(f.top_z[0] - lse);
+        const double lse = f.lse(), lp = f.z_obj - lse, pm = ng::mates::exp(f.top_z[0] - lse);
         int ec = -1;
         float em = std::numeric_limits<float>::infinity();
         for (int l = 0; l < L; ++l) {
@@ -2620,7 +2621,7 @@ static int informe_ppl(qwen4::Modelo& Q, TokenizadorBPE& tk, const std::vector<i
                 const auto& fl = FL[static_cast<size_t>(i) * R + 1 + l];
                 const double kl = fl.kl(FL[static_cast<size_t>(i) * R]);
                 if (l % 4 == 0 || l == L - 1) std::fprintf(ftxt, " %d «%s» %d %.2f%s", l, pieza_vis(tk, fl.arg()).c_str(), fl.rango(), kl, l == L - 1 ? "\n" : " ·");
-                std::fprintf(flen, "%d\t%d\t%s\t%.5f\t%d\t%.5f\t%s\n", t, l, pieza_vis(tk, fl.arg()).c_str(), std::exp(fl.top_z[0] - fl.lse()), fl.rango(), kl, top5(fl).c_str());
+                std::fprintf(flen, "%d\t%d\t%s\t%.5f\t%d\t%.5f\t%s\n", t, l, pieza_vis(tk, fl.arg()).c_str(), ng::mates::exp(fl.top_z[0] - fl.lse()), fl.rango(), kl, top5(fl).c_str());
             }
         }
         if (emp_tok[t] >= 0) {
@@ -3282,7 +3283,7 @@ static int ppl(const char* ruta, const char* rtok, const char* rtexto, int T, si
                 if (c[2] <= 0) continue;
                 f.push_back(c[3]);
                 const double b = c[0] / c[2], la = c[1] / c[2];  // β medio y log α medio
-                lk.push_back(std::log(c[3])), lb.push_back(std::log(b / (1 - b))), lt.push_back(std::log(std::max(1e-12, -la)));
+                lk.push_back(ng::mates::log(c[3])), lb.push_back(ng::mates::log(b / (1 - b))), lt.push_back(ng::mates::log(std::max(1e-12, -la)));
             }
             if (f.empty()) continue;
             kf.insert(kf.end(), f.begin(), f.end());
@@ -3300,7 +3301,7 @@ static int ppl(const char* ruta, const char* rtok, const char* rtexto, int T, si
         std::sort(kf.begin(), kf.end());
         double gm = 0;
         for (double v : lk) gm += v / static_cast<double>(lk.size());
-        std::printf("  todas las cabezas (%zu): κ final mediana %.3f, media geométrica %.3f, p10 %.3f, p90 %.3f\n", kf.size(), kf[kf.size() / 2], std::exp(gm),
+        std::printf("  todas las cabezas (%zu): κ final mediana %.3f, media geométrica %.3f, p10 %.3f, p90 %.3f\n", kf.size(), kf[kf.size() / 2], ng::mates::exp(gm),
                     kf[kf.size() / 10], kf[kf.size() * 9 / 10]);
         std::printf("  correlación de log κ con logit(β medio) %.3f y con log(−log α medio) (rapidez de olvido) %.3f\n", corr(lk, lb), corr(lk, lt));
         // docs/44 §6: η = escala del ruido de proceso que piden las innovaciones (α_ef² = 1 − η(1 − α²); η ≈ γ de α^γ)
@@ -3314,8 +3315,8 @@ static int ppl(const char* ruta, const char* rtok, const char* rtexto, int T, si
                 if (c[2] <= 0 || c[4] <= 0) continue;
                 f.push_back(c[4]);
                 const double b = c[0] / c[2], la = c[1] / c[2];
-                le.push_back(std::log(c[4])), lk6.push_back(std::log(c[3])), lb6.push_back(std::log(b / (1 - b))),
-                    lt6.push_back(std::log(std::max(1e-12, -la)));
+                le.push_back(ng::mates::log(c[4])), lk6.push_back(ng::mates::log(c[3])), lb6.push_back(ng::mates::log(b / (1 - b))),
+                    lt6.push_back(ng::mates::log(std::max(1e-12, -la)));
             }
             if (f.empty()) continue;
             if (ef.empty()) std::printf("α consistente (docs/44 §6): η = ruido de proceso que piden las innovaciones / el del modelo\n  capa  η final: mín / mediana / máx (32 cabezas)\n");
@@ -3330,7 +3331,7 @@ static int ppl(const char* ruta, const char* rtok, const char* rtexto, int T, si
             size_t en_techo = 0, en_suelo = 0;
             for (double v : ef) en_techo += v >= 16.0 - 1e-9, en_suelo += v <= 1.0 / 16 + 1e-12;
             std::printf("  todas las cabezas (%zu): η final mediana %.3f, media geométrica %.3f, p10 %.3f, p90 %.3f; en 1/16: %zu, en 16: %zu\n", ef.size(),
-                        ef[ef.size() / 2], std::exp(ge), ef[ef.size() / 10], ef[ef.size() * 9 / 10], en_suelo, en_techo);
+                        ef[ef.size() / 2], ng::mates::exp(ge), ef[ef.size() / 10], ef[ef.size() * 9 / 10], en_suelo, en_techo);
             std::printf("  correlación de log η con log κ %.3f, con logit(β medio) %.3f y con log(−log α medio) %.3f\n", corr(le, lk6), corr(le, lb6), corr(le, lt6));
         }
     }
@@ -3396,7 +3397,7 @@ static int ppl(const char* ruta, const char* rtok, const char* rtexto, int T, si
     for (int i = 0; i < T; ++i) s += lp[i], acierto += mejor[i] == ids[i + 1];
     size_t bytes = 0;
     for (int i = 1; i <= T; ++i) bytes += tk.descodificar(ids[i]).size();
-    std::printf("\n%d tokens: perplejidad %.3f, %.4f bits por byte, acierto del primero %.1f %%\n", T, std::exp(-s / T), -s / std::log(2.0) / bytes,
+    std::printf("\n%d tokens: perplejidad %.3f, %.4f bits por byte, acierto del primero %.1f %%\n", T, ng::mates::exp(-s / T), -s / ng::mates::log(2.0) / bytes,
                 100.0 * acierto / T);
     if (Q.sim4_matrices)
         std::printf("4 bits simulados: %llu matrices, error relativo de los pesos ‖ΔW‖/‖W‖ %.3f %%\n", static_cast<unsigned long long>(Q.sim4_matrices),
@@ -3434,12 +3435,12 @@ static int escribir_topk(qwen4::Modelo& Q, const std::vector<float>& x, int T, i
                         float tm = -std::numeric_limits<float>::infinity();
                         for (int v = 0; v < mm; ++v) tm = std::max(tm, zr[v]);
                         if (tm > m[t2]) {
-                            if (s[t2] > 0) { const double f = std::exp(m[t2] - tm); sv[t2] = (sv[t2] + s[t2] * (m[t2] - tm)) * f, s[t2] *= f; }
+                            if (s[t2] > 0) { const double f = ng::mates::exp(m[t2] - tm); sv[t2] = (sv[t2] + s[t2] * (m[t2] - tm)) * f, s[t2] *= f; }
                             m[t2] = tm;
                         }
                         auto& h = top[t2];
                         for (int v = 0; v < mm; ++v) {
-                            const double d = static_cast<double>(zr[v]) - m[t2], e = std::exp(d);
+                            const double d = static_cast<double>(zr[v]) - m[t2], e = ng::mates::exp(d);
                             s[t2] += e, sv[t2] += e * d;
                             const std::pair<float, int> c{zr[v], f0 + v};
                             if (static_cast<int>(h.size()) < K) h.push_back(c), std::push_heap(h.begin(), h.end(), menor);
@@ -3455,7 +3456,7 @@ static int escribir_topk(qwen4::Modelo& Q, const std::vector<float>& x, int T, i
         for (int t2 = 0; t2 < T; ++t2) {
             auto& h = top[t2];
             std::sort(h.begin(), h.end(), menor);  // de mayor a menor
-            const double lse = m[t2] + std::log(s[t2]), ent = std::log(s[t2]) - sv[t2] / s[t2];
+            const double lse = m[t2] + ng::mates::log(s[t2]), ent = ng::mates::log(s[t2]) - sv[t2] / s[t2];
             poner(&lse, 8), poner(&ent, 8);
             for (int k = 0; k < K; ++k) {
                 const int32_t id = k < static_cast<int>(h.size()) ? h[k].second : -1;
@@ -3830,11 +3831,11 @@ static bool mayores_k(qwen4::Modelo& Q, const float* x, int K, std::vector<int>&
             float tm = -std::numeric_limits<float>::infinity();
             for (int v = 0; v < mm; ++v) tm = std::max(tm, z[v]);
             if (tm > m) {
-                if (s > 0) s *= std::exp(m - tm);
+                if (s > 0) s *= ng::mates::exp(m - tm);
                 m = tm;
             }
             for (int v = 0; v < mm; ++v) {
-                s += std::exp(static_cast<double>(z[v]) - m);
+                s += ng::mates::exp(static_cast<double>(z[v]) - m);
                 const std::pair<float, int> c{z[v], f0 + v};
                 if (static_cast<int>(h.size()) < K) h.push_back(c), std::push_heap(h.begin(), h.end(), menor);
                 else if (menor(c, h.front())) std::pop_heap(h.begin(), h.end(), menor), h.back() = c, std::push_heap(h.begin(), h.end(), menor);
@@ -3844,7 +3845,7 @@ static bool mayores_k(qwen4::Modelo& Q, const float* x, int K, std::vector<int>&
     std::sort(h.begin(), h.end(), menor);
     ids.clear(), zs.clear();
     for (const auto& c : h) ids.push_back(c.second), zs.push_back(c.first);
-    lse = m + std::log(s);
+    lse = m + ng::mates::log(s);
     return !ids.empty();
 }
 
@@ -5026,7 +5027,7 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
                     if (!mayores_k(Q, u.data(), 20, ids, zs, lse, true)) { fallo = true; break; }
                     std::vector<double> w(ids.size());
                     double suma = 0;
-                    for (size_t i = 0; i < ids.size(); ++i) suma += w[i] = std::exp((static_cast<double>(zs[i]) - zs[0]) / temperatura);
+                    for (size_t i = 0; i < ids.size(); ++i) suma += w[i] = ng::mates::exp((static_cast<double>(zs[i]) - zs[0]) / temperatura);
                     size_t corte = ids.size();
                     double acum = 0;
                     for (size_t i = 0; i < ids.size(); ++i)
@@ -6531,18 +6532,18 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                 float zm = h_z[0];
                 for (int v = 1; v < qwen4::VOCAB; ++v) zm = std::max(zm, h_z[v]);
                 double se = 0;
-                for (int v = 0; v < qwen4::VOCAB; ++v) se += std::exp(static_cast<double>(h_z[v]) - zm);
+                for (int v = 0; v < qwen4::VOCAB; ++v) se += ng::mates::exp(static_cast<double>(h_z[v]) - zm);
                 int uno_no_visto = -1;
                 for (int v = 0; v < qwen4::VOCAB && uno_no_visto < 0; ++v)
                     if (!h_visto[v]) uno_no_visto = v;
                 const double c0 = uno_no_visto >= 0 ? static_cast<double>(HM->p(uno_no_visto, nullptr)) / static_cast<double>(memoria::UNO) : 0.0;
                 h_zmix.resize(qwen4::VOCAB);
                 for (int v = 0; v < qwen4::VOCAB; ++v)
-                    h_zmix[v] = static_cast<float>(std::log(hL * c0 + (1 - hL) * std::exp(static_cast<double>(h_z[v]) - zm) / se));
+                    h_zmix[v] = static_cast<float>(ng::mates::log(hL * c0 + (1 - hL) * ng::mates::exp(static_cast<double>(h_z[v]) - zm) / se));
                 for (int v : HM->vistos())
                     if (v >= 0 && v < qwen4::VOCAB)
-                        h_zmix[v] = static_cast<float>(std::log(hL * static_cast<double>(HM->p(v, nullptr)) / static_cast<double>(memoria::UNO) +
-                                                                (1 - hL) * std::exp(static_cast<double>(h_z[v]) - zm) / se));
+                        h_zmix[v] = static_cast<float>(ng::mates::log(hL * static_cast<double>(HM->p(v, nullptr)) / static_cast<double>(memoria::UNO) +
+                                                                (1 - hL) * ng::mates::exp(static_cast<double>(h_z[v]) - zm) / se));
                 zs = h_zmix.data();
             }
             piezas::OpcMuestreo om;
@@ -6562,10 +6563,10 @@ static int velocidad(const char* ruta, const char* rtok, const char* rtexto, siz
                 if (!h_visto[v] && (nov < 0 || h_z[v] > h_z[nov])) nov = v;
             }
             double se = 0;
-            for (int v = 0; v < qwen4::VOCAB; ++v) se += std::exp(static_cast<double>(h_z[v]) - zm);
+            for (int v = 0; v < qwen4::VOCAB; ++v) se += ng::mates::exp(static_cast<double>(h_z[v]) - zm);
             auto puntuar = [&](int v) {
                 const double pk = static_cast<double>(HM->p(v, nullptr)) / static_cast<double>(memoria::UNO);
-                return hL * pk + (1 - hL) * std::exp(static_cast<double>(h_z[v]) - zm) / se;
+                return hL * pk + (1 - hL) * ng::mates::exp(static_cast<double>(h_z[v]) - zm) / se;
             };
             int elegido = llm;
             double mejor_p = puntuar(llm);

@@ -11,6 +11,7 @@
 //   → 27 × [x += proj(atención(LN1 x)) con RoPE 2D (fila, columna) en las 72 dimensiones; x += fc2(gelu_tanh(fc1(LN2 x)))]
 //   → LN → 4 parches seguidos = 4608 → fc1 → GELU (erf) → fc2 → salida (2048): un token por cada 2×2 parches.
 #pragma once
+#include "mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <immintrin.h>
 
 #include <algorithm>
@@ -219,8 +220,8 @@ inline void capa_norma(float* x, int N, int D, const float* w, const float* b) {
         for (int i = 0; i < D; ++i) r[i] = (r[i] - mf) * inv * w[i] + b[i];
     }
 }
-inline float gelu_tanh(float x) { return 0.5f * x * (1.f + std::tanh(0.7978845608028654f * (x + 0.044715f * x * x * x))); }
-inline float gelu_erf(float x) { return 0.5f * x * (1.f + std::erf(x * 0.7071067811865476f)); }
+inline float gelu_tanh(float x) { return 0.5f * x * (1.f + ng::mates::tanh(0.7978845608028654f * (x + 0.044715f * x * x * x))); }
+inline float gelu_erf(float x) { return 0.5f * x * (1.f + ng::mates::erf(x * 0.7071067811865476f)); }
 
 struct Medida {
     double s_leer = 0, s_calc = 0;
@@ -303,9 +304,9 @@ inline bool codificar(const Archivo& A, const uint8_t* rgb, int W, int H, std::v
     std::vector<float> cs(static_cast<size_t>(N) * MIT), sn(static_cast<size_t>(N) * MIT);
     for (int k = 0; k < N; ++k)
         for (int d = 0; d < MIT; ++d) {
-            const double inv = 1.0 / std::pow(10000.0, 2.0 * (d % NF) / MIT);
+            const double inv = 1.0 / ng::mates::pow(10000.0, 2.0 * (d % NF) / MIT);
             const double ang = (d < NF ? fila[k] : col[k]) * inv;
-            cs[static_cast<size_t>(k) * MIT + d] = static_cast<float>(std::cos(ang)), sn[static_cast<size_t>(k) * MIT + d] = static_cast<float>(std::sin(ang));
+            cs[static_cast<size_t>(k) * MIT + d] = static_cast<float>(ng::mates::cos(ang)), sn[static_cast<size_t>(k) * MIT + d] = static_cast<float>(ng::mates::sin(ang));
         }
     if (med) med->s_calc += ahora() - t, t = ahora();
     // 3. los bloques
@@ -351,7 +352,7 @@ inline bool codificar(const Archivo& A, const uint8_t* rgb, int W, int H, std::v
                     float mx = r[0];
                     for (int j = 1; j < N; ++j) mx = std::max(mx, r[j]);
                     double z = 0;
-                    for (int j = 0; j < N; ++j) r[j] = std::exp(r[j] - mx), z += r[j];
+                    for (int j = 0; j < N; ++j) r[j] = ng::mates::exp(r[j] - mx), z += r[j];
                     const float iz = static_cast<float>(1.0 / z);
                     for (int j = 0; j < N; ++j) r[j] *= iz;
                 }

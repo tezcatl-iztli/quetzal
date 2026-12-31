@@ -20,6 +20,7 @@
 //      Clopper–Pearson ≤ ε, elegido por prueba en secuencia fija (controla el error de toda la familia al nivel δ).
 // Comprobaciones: herramientas/metacognicion/metacog.cpp (--simular: cada pieza contra su teorema; analizar: datos reales).
 #pragma once
+#include "../nucleo/mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -168,7 +169,7 @@ inline double ajustar_s(const std::vector<Punto>& v) {
         double t = 0;
         for (const Punto& p : v) {
             const double q = std::clamp(fi(p.s / s), 1e-12, 1 - 1e-12);
-            t -= p.y ? std::log(q) : std::log(1 - q);
+            t -= p.y ? ng::mates::log(q) : ng::mates::log(1 - q);
         }
         return t;
     };
@@ -177,14 +178,14 @@ inline double ajustar_s(const std::vector<Punto>& v) {
         const double s = std::pow(10.0, -3 + 6.0 * i / 240.0), f = nll(s);
         if (f < mejor) mejor = f, sm = s;
     }
-    double a = std::log(sm) - 0.06, b = std::log(sm) + 0.06;
+    double a = ng::mates::log(sm) - 0.06, b = ng::mates::log(sm) + 0.06;
     const double g = 0.6180339887498949;
     for (int it = 0; it < 60; ++it) {
         const double c = b - g * (b - a), d = a + g * (b - a);
-        if (nll(std::exp(c)) < nll(std::exp(d))) b = d;
+        if (nll(ng::mates::exp(c)) < nll(ng::mates::exp(d))) b = d;
         else a = c;
     }
-    return std::exp(0.5 * (a + b));
+    return ng::mates::exp(0.5 * (a + b));
 }
 
 // ---------------------------------------------------------------------------------------------- capa 2: conforme
@@ -213,10 +214,10 @@ inline double binom_acum(int k, int n, double p) {  // P(X ≤ k), X ~ Binomial(
     if (k >= n) return 1;
     if (p <= 0) return 1;
     if (p >= 1) return 0;
-    const double lp = std::log(p), lq = std::log1p(-p);
+    const double lp = ng::mates::log(p), lq = ng::mates::log1p(-p);
     double s = 0;
     for (int i = 0; i <= k; ++i)
-        s += std::exp(std::lgamma(n + 1.0) - std::lgamma(i + 1.0) - std::lgamma(n - i + 1.0) + i * lp + (n - i) * lq);
+        s += ng::mates::exp(std::lgamma(n + 1.0) - std::lgamma(i + 1.0) - std::lgamma(n - i + 1.0) + i * lp + (n - i) * lq);
     return std::min(1.0, s);
 }
 // Cota superior de Clopper–Pearson de la tasa verdadera con k fallos en n (exacta para binomial): P(tasa > cota) ≤ δ
@@ -238,7 +239,7 @@ inline Umbral umbral_riesgo(std::vector<Punto> v, double eps, double delta, int 
     Umbral u;
     std::sort(v.begin(), v.end(), [](const Punto& a, const Punto& b) { return a.s > b.s; });
     const int N = static_cast<int>(v.size());
-    const int nmin = static_cast<int>(std::ceil(std::log(delta) / std::log1p(-eps)));  // con menos, ni con 0 fallos se certifica
+    const int nmin = static_cast<int>(std::ceil(ng::mates::log(delta) / ng::mates::log1p(-eps)));  // con menos, ni con 0 fallos se certifica
     if (N < nmin) return u;
     std::vector<int> fallos(static_cast<size_t>(N) + 1, 0);
     for (int i = 0; i < N; ++i) fallos[static_cast<size_t>(i) + 1] = fallos[static_cast<size_t>(i)] + (v[static_cast<size_t>(i)].y ? 0 : 1);
@@ -304,14 +305,14 @@ struct EnMarcha {
     double paso(double margen) {
         if (!activa) return std::nan("");
         const double c = fi(std::max(0.0, margen) / cal.sigma0);
-        ++tokens, firmes += margen >= cal.lambda, suma_log += std::log(std::max(c, 1e-300)), minima = std::min(minima, c);
+        ++tokens, firmes += margen >= cal.lambda, suma_log += ng::mates::log(std::max(c, 1e-300)), minima = std::min(minima, c);
         return c;
     }
     struct Resumen { int tokens = 0; double media = std::nan(""), minima = std::nan(""), firmes = std::nan(""); };
     Resumen resumen() const {  // media geométrica de la confianza, la mínima y la fracción de tokens firmes
         Resumen r;
         if (!activa || !tokens) return r;
-        r.tokens = tokens, r.media = std::exp(suma_log / tokens), r.minima = minima, r.firmes = static_cast<double>(firmes) / tokens;
+        r.tokens = tokens, r.media = ng::mates::exp(suma_log / tokens), r.minima = minima, r.firmes = static_cast<double>(firmes) / tokens;
         return r;
     }
 };

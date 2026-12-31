@@ -15,6 +15,7 @@
 //     `fuente_expertos` sustituye la lectura de los expertos (9 niveles, base de Hadamard de q9.hpp); `memoria` pone
 //     la Kalman diagonal en lugar de la delta en las capas que se diga, y `sombra` la calcula al lado sin usarla.
 #pragma once
+#include "mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <immintrin.h>
 
 #include <algorithm>
@@ -101,12 +102,12 @@ inline void giro_exacto(int pos, int i, float& c, float& s) {
         std::array<uint64_t, ROT / 2> r{};
         const long double dos_pi = 6.283185307179586476925286766559L;
         for (int k = 0; k < ROT / 2; ++k)
-            r[k] = static_cast<uint64_t>(std::llroundl(std::ldexp(std::pow(static_cast<long double>(TETA), -2.0L * k / ROT) / dos_pi, 62))) << 2;
+            r[k] = static_cast<uint64_t>(std::llroundl(std::ldexp(static_cast<long double>(ng::mates::pow(TETA, -2.0 * k / ROT)) / dos_pi, 62))) << 2;
         return r;
     }();
     const uint64_t ph = static_cast<uint64_t>(static_cast<int64_t>(pos)) * C[i];                     // mod 2^64: la vuelta exacta
-    const long double a = std::ldexp(static_cast<long double>(ph), -64) * 6.283185307179586476925286766559L;
-    c = static_cast<float>(std::cos(a)), s = static_cast<float>(std::sin(a));
+    const double a = static_cast<double>(std::ldexp(static_cast<long double>(ph), -64) * 6.283185307179586476925286766559L);
+    c = static_cast<float>(ng::mates::cos(a)), s = static_cast<float>(ng::mates::sin(a));
 }
 
 // docs/112: los núcleos de cálculo genéricos viven en nucleo/motor/calculo.hpp (ng::calculo); aquí se ven como antes
@@ -700,12 +701,12 @@ public:
             for (int r = 0; r < n; ++r) {
                 const float* zr = &z[static_cast<size_t>(r) * m];
                 const double mloc = *std::max_element(zr, zr + m);
-                if (mloc > mx[r]) se[r] *= std::exp(mx[r] - mloc), mx[r] = mloc;
-                for (int v = 0; v < m; ++v) se[r] += std::exp(static_cast<double>(zr[v]) - mx[r]);
+                if (mloc > mx[r]) se[r] *= ng::mates::exp(mx[r] - mloc), mx[r] = mloc;
+                for (int v = 0; v < m; ++v) se[r] += ng::mates::exp(static_cast<double>(zr[v]) - mx[r]);
                 if (toks[r] >= f0 && toks[r] < f0 + m) lp[r] = zr[toks[r] - f0];
             }
         }
-        for (int r = 0; r < n; ++r) lp[r] -= mx[r] + std::log(se[r]);
+        for (int r = 0; r < n; ++r) lp[r] -= mx[r] + ng::mates::log(se[r]);
         G.assign(static_cast<size_t>(n) * D, 0.f);
         std::vector<float> p(static_cast<size_t>(n) * trozo), tmp(static_cast<size_t>(n) * D);
         for (int f0 = 0; f0 < VOCAB; f0 += trozo) {  // pasada 2: −Σ_v p_v·w_v
@@ -715,7 +716,7 @@ public:
             producto(X, n, D, w, m, z.data());
             for (int r = 0; r < n; ++r)
                 for (int v = 0; v < m; ++v)
-                    p[static_cast<size_t>(r) * m + v] = static_cast<float>(-peso[r] * std::exp(static_cast<double>(z[static_cast<size_t>(r) * m + v]) - mx[r]) / se[r]);
+                    p[static_cast<size_t>(r) * m + v] = static_cast<float>(-peso[r] * ng::mates::exp(static_cast<double>(z[static_cast<size_t>(r) * m + v]) - mx[r]) / se[r]);
             producto_t(n, p.data(), w, m, D, tmp.data());
             for (size_t i = 0; i < G.size(); ++i) G[i] += tmp[i];
         }
@@ -772,9 +773,9 @@ public:
         }
         const double mx = *std::max_element(z.begin(), z.end());
         double se = 0;
-        for (float v : z) se += std::exp(static_cast<double>(v) - mx);
+        for (float v : z) se += ng::mates::exp(static_cast<double>(v) - mx);
         std::vector<float> p(VOCAB);
-        for (int v = 0; v < VOCAB; ++v) p[v] = static_cast<float>(std::exp(static_cast<double>(z[v]) - mx) / se);
+        for (int v = 0; v < VOCAB; ++v) p[v] = static_cast<float>(ng::mates::exp(static_cast<double>(z[v]) - mx) / se);
         g.assign(D, 0.f);
         for (int f0 = 0; f0 < VOCAB; f0 += trozo) {
             const int n = std::min(trozo, VOCAB - f0);
@@ -786,7 +787,7 @@ public:
         std::vector<float> wt;
         if (!fila_lm(tok, wt)) return false;
         for (int i = 0; i < D; ++i) g[i] += wt[i];
-        if (lp) *lp = z[tok] - mx - std::log(se);
+        if (lp) *lp = z[tok] - mx - ng::mates::log(se);
         return true;
     }
     // docs/34 §1: la frontera de la ruta de la última fila en la capa l: a = el 8.º elegido, b = el mejor de los no
@@ -1545,11 +1546,11 @@ public:
                 for (int j = 0; j < n; ++j) {
                     const double v = z[static_cast<size_t>(i) * n + j];
                     if (medir_entropia) {  // docs/34 §4: sv = Σ e^(v−máx)·(v − máx), reescalado al subir el máximo
-                        if (v > mx[i]) sv[i] = (sv[i] + se[i] * (mx[i] - v)) * std::exp(mx[i] - v);
-                        else sv[i] += std::exp(v - mx[i]) * (v - mx[i]);
+                        if (v > mx[i]) sv[i] = (sv[i] + se[i] * (mx[i] - v)) * ng::mates::exp(mx[i] - v);
+                        else sv[i] += ng::mates::exp(v - mx[i]) * (v - mx[i]);
                     }
-                    if (v > mx[i]) se[i] = se[i] * std::exp(mx[i] - v) + 1, mx[i] = v;
-                    else se[i] += std::exp(v - mx[i]);
+                    if (v > mx[i]) se[i] = se[i] * ng::mates::exp(mx[i] - v) + 1, mx[i] = v;
+                    else se[i] += ng::mates::exp(v - mx[i]);
                     if (v > best[i]) best[i] = static_cast<float>(v), mejor[i] = f0 + j;
                     if (!objetivo.empty() && objetivo[i] == f0 + j) obj[i] = v;
                 }
@@ -1557,10 +1558,10 @@ public:
         }
         if (con_tabla && tabla2_comprobar && elegido_c2 >= 0 && elegido_c2 != mejor[0]) ++med2.distintos;
         logp.assign(T, 0);
-        for (int i = 0; i < T; ++i) logp[i] = obj[i] - mx[i] - std::log(se[i]);
+        for (int i = 0; i < T; ++i) logp[i] = obj[i] - mx[i] - ng::mates::log(se[i]);
         if (medir_entropia) {  // H = log Σe^(v−máx) − Σ e^(v−máx)(v−máx) / Σe^(v−máx), en nats
             entropia.assign(T, 0.0);
-            for (int i = 0; i < T; ++i) entropia[i] = std::log(se[i]) - sv[i] / se[i];
+            for (int i = 0; i < T; ++i) entropia[i] = ng::mates::log(se[i]) - sv[i] / se[i];
         }
         if (verificar_logits) {
             const double c = ahora();
@@ -2463,9 +2464,9 @@ private:
                     const float ca = aj_alfa * aj_alfa_capa[l];
                     if (!aj_beta_token.empty()) cb *= aj_beta_token[std::min(static_cast<size_t>(t) + aj_beta_base, aj_beta_token.size() - 1)];
                     if (cb != 1.f) beta = std::min(beta * cb, 0.9999f);
-                    float g = -std::exp(alog[h]) * softplus(a[static_cast<size_t>(t) * LV + h] + dtb[h]);
+                    float g = -ng::mates::exp(alog[h]) * softplus(a[static_cast<size_t>(t) * LV + h] + dtb[h]);
                     if (ca != 1.f) g *= ca;
-                    const float dec = std::exp(g);
+                    const float dec = ng::mates::exp(g);
                     sb.beta += beta, sb.logdec += g, sb.n += 1;
                     float* oo = &o[(static_cast<size_t>(t) * LV + h) * LVD];
                     if (cc && t == T - 1) std::copy_n(S, static_cast<size_t>(LKD) * LVD, &cc->S0[static_cast<size_t>(h) * LKD * LVD]);
@@ -2585,11 +2586,11 @@ private:
         });
         // RoPE en las primeras 64 dimensiones de cada cabeza
         float invf[ROT / 2];
-        for (int i = 0; i < ROT / 2; ++i) invf[i] = static_cast<float>(1.0 / std::pow(TETA, 2.0 * i / ROT));
+        for (int i = 0; i < ROT / 2; ++i) invf[i] = static_cast<float>(1.0 / ng::mates::pow(TETA, 2.0 * i / ROT));
         auto rope = [&](float* r, int pos) {
             if (rope_toroide) { ng::toroide::girar(r, pos); return; }  // docs/99
             for (int i = 0; i < ROT / 2; ++i) {
-                float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = std::cos(f), s = std::sin(f); }  // docs/91
+                float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = ng::mates::cos(f), s = ng::mates::sin(f); }  // docs/91
                 const float a = r[i], b = r[i + ROT / 2];
                 r[i] = a * c - b * s, r[i + ROT / 2] = b * c + a * s;
             }
@@ -2611,7 +2612,7 @@ private:
                 }
                 for (int i = 0; i < ROT / 2; ++i) {
                     const int pos = (i % 3 == 1 && i < 33) ? ph : (i % 3 == 2 && i < 30) ? pw : pt;
-                    float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = std::cos(f), s = std::sin(f); }  // docs/91
+                    float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = ng::mates::cos(f), s = ng::mates::sin(f); }  // docs/91
                     const float a = r[i], b = r[i + ROT / 2];
                     r[i] = a * c - b * s, r[i + ROT / 2] = b * c + a * s;
                 }
@@ -2677,7 +2678,7 @@ private:
                         sc[j] = s / 16.f, mx = std::max(mx, sc[j]);
                     }
                 double se = 0;
-                for (int j = 0; j < hasta; ++j) sc[j] = std::exp(sc[j] - mx), se += sc[j];
+                for (int j = 0; j < hasta; ++j) sc[j] = ng::mates::exp(sc[j] - mx), se += sc[j];
                 float* oo = &o[(static_cast<size_t>(t) * NQ + h) * HD];
                 CintaCapa* cf = Wa && t >= T - Wa ? cw_(l, t, T) : nullptr;
                 for (int j = 0; j < hasta; ++j) {
@@ -2785,8 +2786,8 @@ private:
                     const float* r = &lg[static_cast<size_t>(t) * EXPERTOS];
                     const float mx = *std::max_element(r, r + EXPERTOS);
                     double se = 0;
-                    for (int i = 0; i < EXPERTOS; ++i) se += std::exp(static_cast<double>(r[i] - mx));
-                    for (int i = 0; i < EXPERTOS; ++i) pr[i] = {static_cast<float>(std::exp(static_cast<double>(r[i] - mx)) / se), i};
+                    for (int i = 0; i < EXPERTOS; ++i) se += ng::mates::exp(static_cast<double>(r[i] - mx));
+                    for (int i = 0; i < EXPERTOS; ++i) pr[i] = {static_cast<float>(ng::mates::exp(static_cast<double>(r[i] - mx)) / se), i};
                     std::partial_sort(pr.begin(), pr.begin() + ACTIVOS, pr.end(), [](auto& a, auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
                     std::copy_n(pr.begin(), ACTIVOS, mejores.begin() + static_cast<size_t>(t) * ACTIVOS);
                 }
@@ -2806,8 +2807,8 @@ private:
             float mx = *std::max_element(r, r + EXPERTOS);
             double se = 0;
             std::vector<std::pair<float, int>> pr(EXPERTOS);
-            for (int i = 0; i < EXPERTOS; ++i) se += std::exp(static_cast<double>(r[i] - mx));
-            for (int i = 0; i < EXPERTOS; ++i) pr[i] = {static_cast<float>(std::exp(static_cast<double>(r[i] - mx)) / se), i};
+            for (int i = 0; i < EXPERTOS; ++i) se += ng::mates::exp(static_cast<double>(r[i] - mx));
+            for (int i = 0; i < EXPERTOS; ++i) pr[i] = {static_cast<float>(ng::mates::exp(static_cast<double>(r[i] - mx)) / se), i};
             if (sesgo_ruta && sesgo_ruta(l, t, sb.data())) {
                 // docs/36 §2: sesgo sólo de selección: los 8 se eligen por r + b (b = −∞ poda); los pesos son los de
                 // siempre (softmax de r sobre los 256, renormalizado en los elegidos)
@@ -2849,8 +2850,8 @@ private:
             const float mx = *std::max_element(r, r + EXPERTOS);
             double se = 0;
             std::vector<std::pair<float, int>> pr(EXPERTOS);
-            for (int i = 0; i < EXPERTOS; ++i) se += std::exp(static_cast<double>(r[i] - mx));
-            for (int i = 0; i < EXPERTOS; ++i) pr[i] = {static_cast<float>(std::exp(static_cast<double>(r[i] - mx)) / se), i};
+            for (int i = 0; i < EXPERTOS; ++i) se += ng::mates::exp(static_cast<double>(r[i] - mx));
+            for (int i = 0; i < EXPERTOS; ++i) pr[i] = {static_cast<float>(ng::mates::exp(static_cast<double>(r[i] - mx)) / se), i};
             std::partial_sort(pr.begin(), pr.begin() + ACTIVOS + 1, pr.end(), [](auto& a, auto& b) { return a.first > b.first || (a.first == b.first && a.second < b.second); });
             e9 = pr[ACTIVOS].second;
         }
@@ -3823,8 +3824,8 @@ private:
                     for (int j = 0; j < LVD; ++j) so += static_cast<double>(o[j]) * o[j];
                     const double r = 1.0 / std::sqrt(static_cast<double>(static_cast<float>(so / LVD) + EPS));
                     // memoria (lo que no depende del canal): S' = dec·S0; km = S'ᵀk̂; e = v − km
-                    const double beta = sigm(C.b[h]), gd = -std::exp(static_cast<double>(alog[h])) * softplus(C.a[h] + dtb[h]), dec = std::exp(gd);
-                    const double dga = -std::exp(static_cast<double>(alog[h])) * sigm(C.a[h] + dtb[h]);
+                    const double beta = sigm(C.b[h]), gd = -ng::mates::exp(static_cast<double>(alog[h])) * softplus(C.a[h] + dtb[h]), dec = ng::mates::exp(gd);
+                    const double dga = -ng::mates::exp(static_cast<double>(alog[h])) * sigm(C.a[h] + dtb[h]);
                     const float* S0 = &C.S0[static_cast<size_t>(h) * LKD * LVD];
                     const float* v = &act[2 * LK * LKD + h * LVD];
                     std::fill(km.begin(), km.end(), 0.0);
@@ -3910,11 +3911,11 @@ private:
         if (qn.empty() || kn.empty()) return false;
         const int P = C.P;
         float invf[ROT / 2];
-        for (int i = 0; i < ROT / 2; ++i) invf[i] = static_cast<float>(1.0 / std::pow(TETA, 2.0 * i / ROT));
+        for (int i = 0; i < ROT / 2; ++i) invf[i] = static_cast<float>(1.0 / ng::mates::pow(TETA, 2.0 * i / ROT));
         auto rope_t = [&](float* r, int pos) {  // la rotación traspuesta (ángulo opuesto)
             if (rope_toroide) { ng::toroide::girar(r, -static_cast<int64_t>(pos)); return; }  // docs/99: −p = giro opuesto exacto
             for (int i = 0; i < ROT / 2; ++i) {
-                float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = std::cos(f), s = std::sin(f); }  // docs/91
+                float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = ng::mates::cos(f), s = ng::mates::sin(f); }  // docs/91
                 const float a = r[i], b = r[i + ROT / 2];
                 r[i] = a * c + b * s, r[i + ROT / 2] = b * c - a * s;
             }
@@ -4267,11 +4268,11 @@ private:
         const auto qn = cargar(pre + "q_norm.weight"), kn = cargar(pre + "k_norm.weight");
         if (qn.empty() || kn.empty()) return false;
         float invf[ROT / 2];
-        for (int i = 0; i < ROT / 2; ++i) invf[i] = static_cast<float>(1.0 / std::pow(TETA, 2.0 * i / ROT));
+        for (int i = 0; i < ROT / 2; ++i) invf[i] = static_cast<float>(1.0 / ng::mates::pow(TETA, 2.0 * i / ROT));
         auto rope_t = [&](float* r, int pos) {
             if (rope_toroide) { ng::toroide::girar(r, -static_cast<int64_t>(pos)); return; }  // docs/99
             for (int i = 0; i < ROT / 2; ++i) {
-                float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = std::cos(f), s = std::sin(f); }  // docs/91
+                float c, s; if (rope_exacto) giro_exacto(pos, i, c, s); else { const float f = static_cast<float>(pos) * invf[i]; c = ng::mates::cos(f), s = ng::mates::sin(f); }  // docs/91
                 const float a = r[i], b = r[i + ROT / 2];
                 r[i] = a * c + b * s, r[i + ROT / 2] = b * c - a * s;
             }
@@ -4377,9 +4378,9 @@ private:
                 }
                 std::fill(gqh.begin(), gqh.end(), 0.0), std::fill(gkh.begin(), gkh.end(), 0.0);
                 for (int h = 2 * hk; h < 2 * hk + 2; ++h) {
-                    const double A = std::exp(static_cast<double>(alog[h]));
+                    const double A = ng::mates::exp(static_cast<double>(alog[h]));
                     auto beta_de = [&](int w) { return static_cast<double>(sigm(cintaW_[w].capas[l].b[h])); };
-                    auto dec_de = [&](int w) { return std::exp(-A * softplus(cintaW_[w].capas[l].a[h] + dtb[h])); };
+                    auto dec_de = [&](int w) { return ng::mates::exp(-A * softplus(cintaW_[w].capas[l].a[h] + dtb[h])); };
                     // hacia delante: las memorias antes de cada fila
                     const float* S0 = &S_ini_[l][static_cast<size_t>(h) * SS];
                     for (size_t i = 0; i < SS; ++i) S[i] = S0[i];

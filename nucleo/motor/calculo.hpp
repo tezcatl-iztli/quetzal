@@ -4,6 +4,7 @@
 // se movieron sin cambiar ninguna operación ni su orden (mismas huellas). Los productos sobre la dimensión de cabeza son
 // plantillas sobre esa dimensión: el modelo dice cuánto vale (Qwen4: punto_hd = punto_n<256>).
 #pragma once
+#include "../mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <immintrin.h>
 #ifdef __linux__
 #include <sched.h>
@@ -393,8 +394,8 @@ inline void matmul_q9(const float* X, int T, int K, const uint8_t* ent, const fl
     });
 }
 
-inline float silu(float x) { return x / (1.f + std::exp(-x)); }
-inline float sigm(float x) { return 1.f / (1.f + std::exp(-x)); }
-inline float softplus(float x) { return x > 20.f ? x : std::log1p(std::exp(x)); }
+inline float silu(float x) { return x / (1.f + ng::mates::exp(-x)); }
+inline float sigm(float x) { return 1.f / (1.f + ng::mates::exp(-x)); }
+inline float softplus(float x) { return x > 20.f ? x : ng::mates::log1p(ng::mates::exp(x)); }
 
 }  // namespace ng::calculo

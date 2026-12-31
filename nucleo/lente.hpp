@@ -11,6 +11,7 @@
 //     la entrada de lm_head de la capa, con B de mínimos cuadrados con cresta hacia la identidad (B = 0 es la lente
 //     simple más un sesgo) y el residuo x_final − x como objetivo.
 #pragma once
+#include "mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -44,14 +45,14 @@ struct Fila {
         if (!std::isfinite(tm)) { finita = false; return; }
         if (tm > m) {
             if (s > 0) {
-                const double f = std::exp(m - tm);
+                const double f = ng::mates::exp(m - tm);
                 sv = (sv + s * (m - tm)) * f, s *= f;
             }
             m = tm;
         }
         double ss = 0, ssv = 0;
         for (int v = 0; v < n; ++v) {
-            const double d = static_cast<double>(z[v]) - m, e = std::exp(d);
+            const double d = static_cast<double>(z[v]) - m, e = ng::mates::exp(d);
             ss += e, ssv += e * d;
             if (ntop < TOP || z[v] > top_z[ntop - 1]) {  // empates: se queda el de índice menor (llegó antes)
                 int i = std::min(ntop, TOP - 1);
@@ -71,17 +72,17 @@ struct Fila {
             float rm = -std::numeric_limits<float>::infinity();
             for (int v = 0; v < n; ++v) rm = std::max(rm, zr[v]);
             if (rm > mr) {
-                if (std::isfinite(mr)) c *= std::exp(mr - rm);
+                if (std::isfinite(mr)) c *= ng::mates::exp(mr - rm);
                 mr = rm;
             }
             double cc = 0;
-            for (int v = 0; v < n; ++v) cc += std::exp(static_cast<double>(zr[v]) - mr) * (static_cast<double>(zr[v]) - z[v]);
+            for (int v = 0; v < n; ++v) cc += ng::mates::exp(static_cast<double>(zr[v]) - mr) * (static_cast<double>(zr[v]) - z[v]);
             c += cc;
         }
     }
     int arg() const { return top_id[0]; }
-    double lse() const { return m + std::log(s); }
-    double entropia() const { return std::log(s) - sv / s; }
+    double lse() const { return m + ng::mates::log(s); }
+    double entropia() const { return ng::mates::log(s) - sv / s; }
     double logp(double z) const { return z - lse(); }
     // KL(r ‖ esta), con r la fila de referencia que se pasó como zr en cada trozo
     double kl(const Fila& r) const { return c / r.s - r.lse() + lse(); }

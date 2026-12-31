@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include "../../nucleo/mates.hpp"  // docs/128: mismos bits en Windows y Linux
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -54,7 +55,7 @@ inline EspectroQ espectro_geometrico(int bloques, double base = 10000.0) {
     EspectroQ e;
     const int d = 4 * bloques;
     for (int k = 0; k < bloques; ++k) {
-        const double t0 = std::pow(base, -2.0 * (2 * k) / d), t1 = std::pow(base, -2.0 * (2 * k + 1) / d);
+        const double t0 = ng::mates::pow(base, -2.0 * (2 * k) / d), t1 = ng::mates::pow(base, -2.0 * (2 * k + 1) / d);
         e.a.push_back(a_diadico(0.5 * (t0 + t1)));
         e.b.push_back(a_diadico(0.5 * (t1 - t0)));
     }
@@ -76,7 +77,7 @@ inline Q hamilton(const Q& p, const Q& q) {
 
 // v' = e^{i alfa} v e^{j beta}
 inline Q rotar_bloque(const Q& v, double alfa, double beta) {
-    return hamilton(hamilton(Q{std::cos(alfa), std::sin(alfa), 0.0, 0.0}, v), Q{std::cos(beta), 0.0, std::sin(beta), 0.0});
+    return hamilton(hamilton(Q{ng::mates::cos(alfa), ng::mates::sin(alfa), 0.0, 0.0}, v), Q{ng::mates::cos(beta), 0.0, ng::mates::sin(beta), 0.0});
 }
 
 // Rota un vector de 4*bloques numeros (bloque k = componentes 4k..4k+3) a la posicion K.
