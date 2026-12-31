@@ -2,7 +2,7 @@
 // este equipo usen el modelo con el formato que ya conocen. Apagada de serie; se enciende con --api si.
 //   · No toca las pláticas, la memoria ni las herramientas de Quetzal: sólo pasa los mensajes al motor.
 //   · Admite messages (texto, o partes de tipo «text»), max_tokens o max_completion_tokens, temperature, seed y stream.
-//   · Lo que no admite (tools, n > 1, imágenes) se rechaza con 400: callarlo daría respuestas que no son lo pedido.
+//   · Lo que no admite (tools, stop, top_p, response_format, n > 1, imágenes…) se rechaza con 400: callarlo daría respuestas que no son lo pedido.
 //   · La misma comprobación de Host y Origin que el resto (atender) y una sola respuesta del motor a la vez (m_motor).
 // Se incluye en quetzal_web.cpp justo antes de atender(). Idea (Q7 de docs/121): el servidor de AetherSymplecta; código propio.
 
@@ -26,6 +26,14 @@ static std::string api_traducir(const Valor& v, bool& flujo, std::string& err) {
     if (!v.es_objeto() || !v["messages"] || !v["messages"]->es_lista() || v["messages"]->lista.empty()) return err = "falta «messages»", "";
     if (const Valor* t = v["tools"]; t && t->es_lista() && !t->lista.empty()) return err = "esta API no admite «tools»", "";
     if (const Valor* n = v["n"]; n && n->es_numero() && n->entero(1) != 1) return err = "sólo una respuesta por petición (n = 1)", "";
+    // lo que cambiaría la respuesta y aquí no se aplica: se dice, salvo que venga con su valor neutro
+    const auto vacio = [](const Valor* x) { return !x || (x->es_cadena() ? x->texto.empty() : x->es_lista() ? x->lista.empty() : !x->es_objeto() && !x->es_numero()); };
+    if (!vacio(v["stop"])) return err = "esta API no admite «stop»", "";
+    if (const Valor* f = v["response_format"]; f && f->es_objeto() && cad((*f)["type"]) != "text") return err = "esta API no admite «response_format»: sólo texto", "";
+    if (const Valor* p = v["top_p"]; p && p->es_numero() && p->num != 1) return err = "esta API no admite «top_p»: quítalo o usa 1", "";
+    for (const char* k : {"presence_penalty", "frequency_penalty"})
+        if (const Valor* p = v[k]; p && p->es_numero() && p->num != 0) return err = std::string("esta API no admite «") + k + "»: quítalo o usa 0", "";
+    if (const Valor* p = v["logprobs"]; p && p->entero(0) != 0) return err = "esta API no admite «logprobs»", "";
     flujo = v["stream"] && v["stream"]->entero(0) != 0;
     std::string sis, ms;
     for (const Valor& m : v["messages"]->lista) {
