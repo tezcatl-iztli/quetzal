@@ -37,7 +37,9 @@ Si se corta el internet o apagas el equipo, repite el último paso: sigue donde 
 curl -fsSL https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.sh | sh
 ```
 
-Queda en `~/quetzal`. Para abrirlo otro día: `sh ~/quetzal/quetzal.sh`.
+Descarga los programas ya compilados y el modelo. Queda en `~/quetzal`. Para abrirlo otro día: `sh ~/quetzal/quetzal.sh`.
+
+**¿Ya lo tienes?** En Windows y en Linux, el mismo comando lo actualiza, sin tocar el modelo ni tus pláticas.
 
 ¿Algo no salió? Mira las [notas de instalación](INSTALACION.md): qué significa cada aviso y cómo resolverlo.
 
@@ -78,7 +80,7 @@ La velocidad baja con otros programas abiertos y con contextos largos, que llega
 | Tarjeta de 288 GB/s | 288 GB/s | 124 tokens por segundo |
 | Tarjeta de 448 GB/s | 448 GB/s | 193 tokens por segundo |
 
-Las filas de tarjeta son cálculo, no medida, y suponen el modelo entero en la tarjeta (de 20 a 24 GB de video). **Esta versión escribe sólo con el procesador.** El uso de tarjetas con memoria propia está en desarrollo para la siguiente: el motor medirá la tarjeta en cada equipo, le dará los expertos y la usará sólo si escribe más rápido.
+Las filas de tarjeta son cálculo, no medida, y suponen el modelo entero en la tarjeta (de 20 a 24 GB de video). **De serie, Quetzal escribe sólo con el procesador.** En Windows la tarjeta se puede encender desde la página: el motor le da expertos, la compara con el procesador y la usa sólo si gana. No se ha medido en una tarjeta con memoria propia; en la integrada del equipo de prueba no gana. En Linux todavía no hay GPU.
 
 Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se midió, qué no entró y los límites.
 
@@ -92,7 +94,7 @@ Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se m
 
 ## Qué hace el instalador
 
-El ZIP de Windows de cada versión trae los programas de Quetzal ya compilados desde este código, y salta los pasos 1 y 2 salvo la comprobación del equipo. Desde el código:
+Los paquetes de cada versión (`Quetzal-Windows.zip` y `Quetzal-Linux.tar.gz`) traen los programas de Quetzal ya compilados desde este código, y saltan los pasos 1 y 2 salvo la comprobación del equipo. Desde el código:
 
 1. **El compilador.** Si no hay g++, en Windows descarga [WinLibs](https://winlibs.com/) (GCC con UCRT), comprueba su SHA-256 y lo deja en `compilador\`, sin instalar nada en el sistema. En Linux lo instala con el gestor de paquetes, que pide tu contraseña.
 2. **La compilación**, en `build\`. Después comprueba que el equipo puede con el modelo, antes de descargarlo.
@@ -100,7 +102,7 @@ El ZIP de Windows de cada versión trae los programas de Quetzal ya compilados d
 
 Con `-SinDescargar` (en Linux, `SIN_DESCARGAR=1`), `quetzal.ps1` no descarga nada y dice qué falta.
 
-**Ni este repositorio ni el ZIP de Windows traen programas ajenos**: sólo las ligas oficiales, en [`ligas.json`](ligas.json) y en el catálogo del modelo.
+**Ni este repositorio ni los paquetes traen programas ajenos**: sólo las ligas oficiales, en [`ligas.json`](ligas.json) y en el catálogo del modelo.
 
 ## Compilar aparte
 
@@ -215,6 +217,7 @@ powershell -ExecutionPolicy Bypass -File pruebas\prueba_perfil_equipo.ps1
 - `probar_calidad_interfaz.ps1 -Exe build\quetzal_web.exe`: qué pesos elige según la RAM, con un motor falso.
 - `ram_elastica_servidor.ps1`: la RAM en marcha con el modelo real y otro programa pidiendo memoria.
 - `prueba_sello`: el cifrado con los vectores de los RFC 8439 y 5869, y el sello.
+- `prueba_guardado_windows.cpp`: que no se pierden datos con archivos ocupados, registros cortados o rutas con acentos.
 - `prueba_perfil_equipo.ps1`: lo que mide `perfil_equipo.hpp`, comparado con lo que dice Windows.
 - `pruebas\sello\probar_sello_interfaz.ps1 -Exe build\quetzal_web.exe`: la interfaz con un motor falso. Comprueba que cifra, que aparta lo de otro equipo y que `--ram auto` funciona.
 

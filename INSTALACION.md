@@ -6,7 +6,7 @@ Cómo instalar Quetzal está en el [README](README.md). Aquí está lo que puede
 
 | | hace falta |
 |---|---|
-| Sistema | Windows 10 u 11 de 64 bits, o Linux de 64 bits con g++ 13 o posterior (por ejemplo, Ubuntu 24.04) |
+| Sistema | Windows 10 u 11 de 64 bits, o Linux de 64 bits |
 | Procesador | con AVX2 y FMA: casi todos los Intel Core desde 2013 y los AMD Ryzen |
 | RAM | 8 GB |
 | Disco | 46 GB libres, mejor en un SSD. En un disco de platos funciona, pero escribe mucho más lento |
@@ -53,15 +53,26 @@ irm https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.ps1 | 
 2. En el escritorio queda `Quetzal_diagnostico.txt`. Dice qué equipo es, si los archivos están completos, la velocidad del disco y qué dijo el motor. No lleva tus pláticas y no se envía solo.
 3. Míralo y pégalo en [Issues](https://github.com/tezcatl-iztli/quetzal/issues).
 
+Mientras carga, la página dice «cargando» y puedes escribir ya: el mensaje queda en espera y se envía solo.
+
 Si el motor se cae al cargar con los ajustes automáticos, Quetzal lo intenta otra vez con la configuración básica. Si tampoco puede, la página dice la causa.
 
-**Pusiste una versión nueva encima de la anterior.** Vuelve a abrir INSTALAR: Quetzal prepara otra vez los programas y conserva el modelo y tus pláticas.
+**Quieres la versión nueva.** Cierra Quetzal y repite el comando de instalación: si ya está instalado, se actualiza. El modelo no se descarga otra vez, tus pláticas siguen igual y lo de antes queda en `anterior_<fecha>`, dentro de la carpeta de Quetzal.
+
+**«Otro programa de este equipo está usando el puerto…».** Cierra ese programa o reinicia el equipo, y vuelve a abrir Quetzal.
+
+**La GPU no se puede encender.** El botón está en la página y dice el motivo. Hace falta Windows y una tarjeta con DirectX 11. Al encenderla, el motor la compara con el procesador y sólo la usa si gana; con una gráfica integrada casi nunca gana. En Linux todavía no hay GPU.
+
+**Quiero otro modelo.** Por ahora hay uno: el motor está hecho para Qwen4-35B-A3B. Se puede elegir la calidad de los pesos, en el mismo menú del modelo.
 
 **Escribe muy despacio.** Cierra los programas que más memoria usen. Con 8 GB, lo normal son de 1 a 4 palabras o trozos de palabra por segundo.
 
 ## Si algo no sale en Linux
 
-- **«g++ … es antiguo».** Hace falta la versión 13 o posterior. Ubuntu 24.04 ya la trae.
+- **No hace falta compilar.** El comando descarga los programas ya hechos, que no dependen de tu distribución. Sólo se compila si los cambias o si descargas el código.
+- **«g++ … es antiguo».** Sale sólo al compilar: hace falta la versión 13 o posterior. Ubuntu 24.04 ya la trae.
+- **«Killed» al compilar.** Faltó memoria: g++ pide hasta 1,7 GB. Cierra programas y repite.
+- **Versión nueva:** repite el comando de instalación. El modelo y tus pláticas se conservan.
 - **«falta curl».** Instálalo; en Ubuntu: `sudo apt install curl`.
 - **Otra carpeta:** `curl -fsSL https://raw.githubusercontent.com/tezcatl-iztli/quetzal/main/instalar.sh | QUETZAL_CARPETA=/datos/quetzal sh`
 
