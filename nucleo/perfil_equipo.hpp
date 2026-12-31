@@ -63,6 +63,7 @@ struct Perfil {
     int fisicos = 0, logicos = 0, rendimiento = 0;  // núcleos físicos, hilos lógicos, núcleos de la clase más rápida
     bool avx2 = false, fma = false, avx512 = false, neon = false, so_avx = false;
     uint64_t ram_total = 0, ram_disponible = 0;  // bytes; disponible incluye la caché que el sistema suelta
+    uint64_t ram_instalada = 0;  // bytes en los módulos (Windows); 0 = no se sabe. La diferencia con ram_total se la quedan el firmware y la tarjeta integrada (docs/127)
     uint64_t direcciones = 0;                    // espacio de direcciones del proceso (bytes)
     std::vector<Video> video;
     // disco de la carpeta pedida
@@ -360,6 +361,7 @@ inline Perfil leer(const std::string& carpeta = ".") {
     MEMORYSTATUSEX ms{};
     ms.dwLength = sizeof ms;
     if (GlobalMemoryStatusEx(&ms)) P.ram_total = ms.ullTotalPhys, P.ram_disponible = ms.ullAvailPhys, P.direcciones = ms.ullTotalVirtual;
+    if (ULONGLONG kb = 0; GetPhysicallyInstalledSystemMemory(&kb)) P.ram_instalada = static_cast<uint64_t>(kb) * 1024;  // docs/127
     detalle::video_dxgi(P);
     std::wstring w(carpeta.empty() ? std::wstring(L".") : std::wstring());
     if (!carpeta.empty()) {
@@ -442,6 +444,8 @@ inline std::string describir(const Perfil& P) {
     o << "procesador: " << (P.cpu.empty() ? "?" : P.cpu) << " · " << P.fisicos << " núcleos (" << P.rendimiento << " de rendimiento), " << P.logicos << " hilos";
     o << " · AVX2 " << (P.avx2 ? "sí" : "no") << ", FMA " << (P.fma ? "sí" : "no") << ", AVX-512 " << (P.avx512 ? "sí" : "no") << ", NEON " << (P.neon ? "sí" : "no") << "\n";
     o << "RAM: " << gb(P.ram_total) << " en total, " << gb(P.ram_disponible) << " disponible · direcciones del proceso " << gb(P.direcciones) << "\n";
+    if (P.ram_instalada > P.ram_total + (64ull << 20))
+        o << "RAM instalada: " << gb(P.ram_instalada) << " (" << gb(P.ram_instalada - P.ram_total) << " se los quedan el firmware y la tarjeta integrada)\n";
     for (const auto& v : P.video)
         o << "video: " << v.nombre << (v.programa ? " (por programa)" : "") << " · propia " << gb(v.propia) << ", compartida " << gb(v.compartida) << "\n";
     o << "disco: " << gb(P.disco_libre) << " libres · " << (P.disco_gira == 1 ? "gira (HDD)" : P.disco_gira == 0 ? "no gira (SSD)" : "no se sabe si gira") << "\n";

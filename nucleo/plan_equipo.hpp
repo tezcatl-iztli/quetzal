@@ -18,7 +18,9 @@
 //     exacta (docs/73: la integrada de este equipo es exacta pero 5–10 veces más lenta: apagada).
 #pragma once
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -32,7 +34,9 @@ struct Politica {
     double minimo_ram_mb = 1900;  // lo que el motor fija sí o sí (denso + contenedor + cabeza; docs/97)
     double util_mb = 20000;       // con más que esto no hay nada más que fijar
     double pesos_mb = 41560;      // lo que ocupan los pesos (catálogo: 43 579 222 760 bytes)
-    double ram_total_min_mb = 4096;
+    // RAM VISIBLE mínima. Un equipo de 4 GB muestra 3,4–3,9 GB: el resto se lo quedan el firmware y la tarjeta integrada.
+    // Con 4096 se rechazaban (docs/126: 3,8 GB visibles). docs/127: el motor corre y contesta con 3,4 GB visibles.
+    double ram_total_min_mb = 3400;
     double video_propia_min_mb = 4096;
     int hilos_max = 64;           // tope de nucleo/motor/calculo.hpp (NG_HILOS)
 };
@@ -64,7 +68,16 @@ inline Plan planificar(const perfil::Perfil& P, const Politica& R = {}, bool pes
         else if (!P.so_avx) L.motivos.push_back("el sistema no guarda los registros de AVX (XCR0): actualice el sistema");
     } else
         L.motivos.push_back("arquitectura " + P.arquitectura + " sin núcleos de cálculo");
-    if (total_mb > 0 && total_mb < R.ram_total_min_mb) L.motivos.push_back("hay " + perfil::gb(P.ram_total) + " de RAM y hacen falta al menos 4 GB");
+    if (total_mb > 0 && total_mb < R.ram_total_min_mb) {
+        char m[16];
+        std::snprintf(m, sizeof m, "%.1f", std::ceil(R.ram_total_min_mb / 102.4) / 10);  // hacia arriba: 3400 MB → «3.4», no «3.3»
+        const double instalada_mb = static_cast<double>(P.ram_instalada) / mb;
+        if (instalada_mb >= R.ram_total_min_mb + 300)  // hay RAM de sobra en los módulos: se la queda la tarjeta integrada
+            L.motivos.push_back("hay " + perfil::gb(P.ram_instalada) + " de RAM instalada pero sólo " + perfil::gb(P.ram_total) + " visibles: la tarjeta de video integrada y el firmware se quedan " +
+                                perfil::gb(P.ram_instalada - P.ram_total) + ". En la BIOS o UEFI se puede bajar la memoria de video («UMA Frame Buffer», «iGPU Memory» o parecido); hacen falta al menos " + m + " GB visibles");
+        else
+            L.motivos.push_back("hay " + perfil::gb(P.ram_total) + " de RAM y hace falta un equipo de 4 GB (al menos " + m + " GB visibles)");
+    }
     if (!pesos_presentes && P.disco_libre && static_cast<double>(P.disco_libre) / mb < R.pesos_mb * 1.02)
         L.motivos.push_back("faltan " + perfil::gb(static_cast<uint64_t>((R.pesos_mb * 1.02 - static_cast<double>(P.disco_libre) / mb) * mb)) + " en el disco para los pesos");
     L.corre = L.motivos.empty();

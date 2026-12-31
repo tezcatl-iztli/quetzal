@@ -50,7 +50,23 @@ int main() {
     // 3. 3 GB: no corre, y lo dice
     {
         auto L = planificar(equipo("Intel Celeron N4500", 2, 2, 3.0));
-        comprobar(!L.corre && contiene(L.motivos, "al menos 4 GB"), "3 GB: no corre por RAM");
+        comprobar(!L.corre && contiene(L.motivos, "un equipo de 4 GB"), "3 GB: no corre por RAM");
+        comprobar(contiene(L.motivos, "al menos 3.4 GB visibles"), "3 GB: dice el mínimo como 3.4 GB (3400 MB redondeado hacia arriba)");
+    }
+    // 3b. docs/127: un equipo de 4 GB muestra menos (firmware y tarjeta integrada): 3,8 y 3,4 GB visibles corren; 3,3 no
+    {
+        auto a = planificar(equipo("WSL de 4 GB", 4, 4, 3917.0 / 1024)), b = planificar(equipo("4 GB con 512 MB de video", 2, 2, 3.4)),
+             c = planificar(equipo("3,3 GB", 2, 2, 3.3));
+        comprobar(a.corre && a.ram_mb == 1900, "3,8 GB visibles corren con --ram 1900 (dio " + std::to_string(a.ram_mb) + ")");
+        comprobar(b.corre && b.ram_mb == 1900 && b.contexto == 8192, "3,4 GB visibles corren (--ram 1900, contexto 8192)");
+        comprobar(!c.corre, "3,3 GB visibles no corren");
+    }
+    // 3c. docs/127: 4 GB instalados pero la integrada se queda 1,1 GB: lo explica y dice cómo arreglarlo
+    {
+        auto P = equipo("4 GB con 1 GB de video", 2, 2, 2.9);
+        P.ram_instalada = 4ull << 30;
+        auto L = planificar(P);
+        comprobar(!L.corre && contiene(L.motivos, "tarjeta de video integrada") && contiene(L.motivos, "UMA"), "4 GB instalados y 2,9 visibles: culpa a la integrada y dice qué cambiar");
     }
     // 4. escritorio de 16 núcleos y 64 GB: 16 hilos, RAM 0,32 × 64 GB = 20 972 → tope útil 20 000
     {
