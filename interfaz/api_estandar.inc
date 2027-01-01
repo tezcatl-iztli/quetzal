@@ -109,7 +109,12 @@ static void api_completar(SOCKET c, const Peticion& pt) {
         responder(c, e == 413 || e == 400 ? 400 : 503, API_JSON, e == 413 ? api_error("la conversación no cabe en el contexto del modelo") : api_error(e ? "el motor respondió " + std::to_string(e) + ": " + recortar(todo) : "el motor no responde (¿se está cargando?)", "server_error"));
         return;
     }
-    if (!ok) return;  // se cortó a la mitad (el cliente cerró o el motor se detuvo): sin [DONE], para que no parezca completa
+    const auto falla = [&](const std::string& m) {  // sin [DONE], para que lo escrito no parezca completo
+        std::printf("[API: %s]\n", m.c_str()), std::fflush(stdout);
+        if (cabecera) enviar_todo(c, "data: " + api_error(m, "server_error") + "\n\n");
+        else responder(c, 500, API_JSON, api_error(m, "server_error"));
+    };
+    if (!ok) { falla("el motor cortó la respuesta (o se cerró el programa que la pidió)"); return; }
     // por qué paró y cuántos tokens fueron, de lo que dice el propio motor
     long tokens = 0, leidos = 0;
     std::string fin = "stop";
@@ -117,7 +122,7 @@ static void api_completar(SOCKET c, const Peticion& pt) {
         if (const Valor* u = w["ultima"]; u && u->es_objeto()) tokens = (*u)["tokens"] ? (*u)["tokens"]->entero(0) : 0, leidos = (*u)["tokens_indicacion"] ? (*u)["tokens_indicacion"]->entero(0) : 0;
         const std::string f = cad(w["fin"]);
         if (f == "fallo") {  // el motor falló a la mitad: no se da por buena
-            if (!cabecera) responder(c, 500, API_JSON, api_error("el motor falló durante la respuesta", "server_error"));
+            falla("el motor falló durante la respuesta");
             return;
         }
         if (f.find("tope") != std::string::npos || f.find("max") != std::string::npos || f.find("contexto") != std::string::npos) fin = "length";
