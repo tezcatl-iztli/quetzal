@@ -84,6 +84,30 @@ Las filas de tarjeta son cálculo, no medida, y suponen el modelo entero en la t
 
 Más en [DISENO_Y_MEDIDAS.md](DISENO_Y_MEDIDAS.md): cómo está hecho, qué se midió, qué no entró y los límites.
 
+## Usarlo desde otros programas
+
+Otros programas de tu equipo pueden usar el modelo con el formato de la API de OpenAI. Viene apagado. Para encenderlo, cierra Quetzal y ábrelo así, desde su carpeta:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File quetzal.ps1 -Api    # Windows
+```
+
+```sh
+sh quetzal.sh --api si    # Linux
+```
+
+En el otro programa pon la dirección `http://127.0.0.1:7373/v1`. Si pide una clave, escribe cualquier cosa. Por ejemplo, en Linux:
+
+```sh
+curl http://127.0.0.1:7373/v1/chat/completions -H 'Content-Type: application/json' \
+  -d '{"messages":[{"role":"user","content":"¿Qué es un quetzal?"}]}'
+```
+
+- **Admite** `messages` con texto, `max_tokens` o `max_completion_tokens`, `temperature`, `seed` y `stream`.
+- **No admite** `tools`, `stop`, `top_p`, `response_format`, `n` mayor que 1, penalizaciones, `logprobs` ni imágenes: contesta con un error 400 que dice cuál sobra. Si tu programa manda alguno, quítalo en sus ajustes.
+- Sólo atiende a programas de este equipo, y una respuesta a la vez. No toca tus pláticas, la memoria ni las herramientas. Mientras está encendida, cualquier programa de este equipo puede usarla.
+- Se probó con peticiones directas; todavía no con programas de terceros.
+
 ## Requisitos
 
 - Windows 10 u 11 de 64 bits. En Linux arranca con `sh quetzal.sh`; se probó sólo en WSL y va más lento. macOS todavía no.
@@ -110,7 +134,7 @@ Con `-SinDescargar` (en Linux, `SIN_DESCARGAR=1`), `quetzal.ps1` no descarga nad
 powershell -ExecutionPolicy Bypass -File compilar.ps1
 ```
 
-Si tienes [MSYS2](https://www.msys2.org/) con g++ de `ucrt64` en `C:\msys64`, usa ése; si está en otra carpeta, indícala con `-Msys`. El motor necesita UCRT: con `mingw64` cambian `exp` y `log` del sistema, y con ellos las salidas.
+Si tienes [MSYS2](https://www.msys2.org/) con g++ de `ucrt64` en `C:\msys64`, usa ése; si está en otra carpeta, indícala con `-Msys`. El motor se compila y se prueba con UCRT. El cálculo del modelo usa funciones matemáticas propias (`nucleo/mates.hpp`): en las pruebas, con los mismos ajustes, Windows y Linux dan el mismo resultado bit a bit. Por eso la v0.3 puede escribir un texto algo distinto del que escribía la v0.2.1; la calidad medida es la misma.
 
 Deja en `build\`:
 - `qwen4.exe` (el motor);
@@ -145,6 +169,7 @@ En [`modelos/catalogo_escalon.json`](modelos/catalogo_escalon.json) están el ta
 powershell -ExecutionPolicy Bypass -File quetzal.ps1                 # pesos en modelos\qwen4
 powershell -ExecutionPolicy Bypass -File quetzal.ps1 -Pesos D:\qwen4 # pesos en otra carpeta
 powershell -ExecutionPolicy Bypass -File quetzal.ps1 -SinDinamico    # sin acoplar la calidad ni la RAM en marcha
+powershell -ExecutionPolicy Bypass -File quetzal.ps1 -Api            # otros programas de este equipo pueden usar el modelo
 powershell -ExecutionPolicy Bypass -File quetzal.ps1 -Cerrar         # cerrar Quetzal
 ```
 
@@ -216,6 +241,7 @@ powershell -ExecutionPolicy Bypass -File pruebas\prueba_perfil_equipo.ps1
 - `prueba_ram_elastica.cpp`: cuándo crece y cuándo suelta la caché, y que nunca confunde un experto con otro.
 - `probar_calidad_interfaz.ps1 -Exe build\quetzal_web.exe`: qué pesos elige según la RAM, con un motor falso.
 - `ram_elastica_servidor.ps1`: la RAM en marcha con el modelo real y otro programa pidiendo memoria.
+- `prueba_mates.cpp`: las funciones matemáticas propias; en Windows y Linux tiene que salir la misma huella.
 - `prueba_sello`: el cifrado con los vectores de los RFC 8439 y 5869, y el sello.
 - `prueba_guardado_windows.cpp`: que no se pierden datos con archivos ocupados, registros cortados o rutas con acentos.
 - `prueba_perfil_equipo.ps1`: lo que mide `perfil_equipo.hpp`, comparado con lo que dice Windows.

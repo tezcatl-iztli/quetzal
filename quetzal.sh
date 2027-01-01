@@ -11,6 +11,7 @@
 #                              para escribir en tu carpeta personal tienen que decir dónde, y se puede deshacer
 #   sh quetzal.sh --sin-dinamico   de serie se acopla al equipo (si la RAM alcanza, los pesos con más calidad; y el motor toma y
 #                              devuelve RAM en marcha); esto lo quita. «--dinamico» se sigue aceptando: ya no hace falta
+#   sh quetzal.sh --api si         además, otros programas de este equipo pueden usar el modelo con el formato de OpenAI, en http://127.0.0.1:7373/v1
 cd "$(dirname "$0")" || exit 1
 # si se puso encima una versión nueva, lo compilado antes no entiende las opciones de ahora: se vuelve a compilar
 V=$(find familias interfaz mediciones nucleo piezas -type f \( -name "*.cpp" -o -name "*.hpp" -o -name "*.h" -o -name "*.inc" \) | LC_ALL=C sort | xargs cat | cksum)

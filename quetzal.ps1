@@ -15,8 +15,9 @@
 #   -Dinamico se sigue aceptando: ya no hace falta.
 # -Instalar (lo usa INSTALAR.cmd): pone en el escritorio los accesos «Quetzal» y «Cerrar Quetzal», una sola vez.
 # -Diagnostico (lo usa DIAGNOSTICO.cmd): escribe en el escritorio un texto con lo que hace falta para saber por qué falla.
+# -Api: además, otros programas de este equipo pueden usar el modelo con el formato de OpenAI, en http://127.0.0.1:7373/v1.
 # -Cerrar (lo usa CERRAR.cmd): cierra el motor y la interfaz de esta carpeta. No borra nada.
-param([string]$Pesos = '', [int]$Puerto = 7373, [int]$PuertoMotor = 7374, [switch]$SinDescargar, [switch]$Dinamico, [switch]$SinDinamico, [switch]$Instalar, [switch]$Cerrar, [switch]$Diagnostico)
+param([string]$Pesos = '', [int]$Puerto = 7373, [int]$PuertoMotor = 7374, [switch]$SinDescargar, [switch]$Dinamico, [switch]$SinDinamico, [switch]$Instalar, [switch]$Cerrar, [switch]$Diagnostico, [switch]$Api)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Test-Url([string]$u) { try { Invoke-WebRequest $u -UseBasicParsing -TimeoutSec 3 | Out-Null; return $true } catch { return $false } }
@@ -140,6 +141,8 @@ Write-Host "Pesos de Qwen4: $Pesos"
 $url = "http://127.0.0.1:$Puerto/"
 $piezas = "--sello si --dudas si --creativa 0.7 --rag lineas --salida resumida --efectos si --confinar si --transacciones si --monitor si --reloj si --fuera si --aislar si --herramientas 2 --libertad si --subtareas si --aparcar si --parches no --reloj-respuesta si --conectores si --veto si --repetidas otra --catalogo $catalogo --web web\quetzal_escalon.html --guia web\quetzal_guia.md"
 if (-not $SinDinamico) { $piezas += ' --calidad auto --ram-elastica si' }
+if ($Api) { $piezas += ' --api si' }
+if ($Api -and (Test-Url ($url + 'api/estado')) -and -not (Test-Url ($url + 'v1/models'))) { Write-Host 'Quetzal ya está abierto sin la API. Ciérralo (CERRAR.cmd) y repite este comando.'; exit 1 }
 if (-not (Test-Url ($url + 'api/estado'))) {
     $agente = Join-Path $PSScriptRoot 'build\agente.exe'
     if ((Test-Path $agente) -and -not $Instalar) {
