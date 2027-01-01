@@ -2,10 +2,12 @@
 // Lo que no debe perder datos: la clave del sello en una ruta con acentos, la huella (deshacer fuera de la carpeta de
 // trabajo) con archivos ocupados, los puntos de restauración cortados o dañados, y los documentos rotos.
 // Compilar: g++ -std=c++20 -O2 -msse4.2 -Wall -Wextra -static pruebas/prueba_guardado_windows.cpp -o build/prueba_guardado.exe -lcrypt32 -lbcrypt -ladvapi32 -luserenv
-// Uso: prueba_guardado.exe    (trabaja en una carpeta nueva dentro de %TEMP%\quetzal_pruebas; no borra nada)
+// Uso: prueba_guardado.exe    (desde la carpeta de Quetzal; trabaja en una carpeta nueva dentro de %TEMP%\quetzal_pruebas; no borra nada)
 #ifndef _WIN32_WINNT
 #define _WIN32_WINNT 0x0A00  // AppContainer
 #endif
+#define EFECTOS_CON_AYUDANTE
+#include "../piezas/efectos.hpp"
 #include "../piezas/huella.hpp"
 #include "../piezas/puntos.hpp"
 #include "../piezas/sello.hpp"
@@ -153,6 +155,49 @@ int main() {
         }
         for (const wchar_t* s : {L"Documents\\cartas\\uno.txt", L"Documents\\apuntes\\PowerShell\\uno.txt", L"Documents\\codigo\\uno.ps1"}) ver(huella::corre_solo(zona(s).final).empty(), ("sin aviso: " + puntos::u8(s)).c_str());
         for (const wchar_t* s : {L"AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.cmd", L".ssh\\config", L".gitconfig"}) ver(zona(s).zona == huella::Zona::prohibida, ("sigue prohibido: " + puntos::u8(s)).c_str());
+    }
+    {  // docs/130
+        puntos::Almacen A;
+        puntos::Opciones O;
+        O.activa = true;
+        const fs::path esp = base / "esp_e", alm = base / "puntos_e", f1 = base / "fuera1", f2 = base / "fuera2";
+        poner(esp / "a.txt", "uno"), poner(f1 / "x.txt", "x"), poner(f2 / "y.txt", "y");
+        const auto unir = [](const fs::path& de, const fs::path& a) { return _wsystem((L"cmd /c mklink /J \"" + de.wstring() + L"\" \"" + a.wstring() + L"\" >nul").c_str()) == 0; };
+        uint64_t n = 0, antes = 0;
+        std::string inf;
+        ver(unir(esp / "union", f1) && A.abrir(O, esp.wstring(), alm.wstring(), err) && A.tomar("con enlace", n, err), "puntos: se toma uno con un enlace dentro");
+        poner(esp / "a.txt", "dos");
+        ver(A.restaurar(n, inf, antes, err) && fs::exists(esp / "union" / "x.txt") && leer(esp / "a.txt") == "uno", "puntos: volver no quita un enlace que no cambió (antes lo quitaba)");
+        RemoveDirectoryW((esp / "union").c_str());
+        ver(unir(esp / "union", f2) && A.restaurar(n, inf, antes, err) && !fs::exists(esp / "union") && fs::exists(f2 / "y.txt"), "puntos: uno que ahora lleva a otro sitio se quita, sin tocar lo de fuera");
+        ver(inf.find("no se reponen") != std::string::npos, "puntos: se dice qué enlaces no se reponen");
+    }
+    {
+        namespace J = ng::json;
+        J::Valor v;
+        const auto vale = [&](const char* s) { return J::leer(s, v); };
+        ver(vale("[\"\\uDC00\",\"\\uD83D\",\"\\uD83Dx\",\"\\uD83D\\u0041\"]") && v.lista[0].texto == "\xEF\xBF\xBD" && v.lista[1].texto == "\xEF\xBF\xBD" && v.lista[2].texto == "\xEF\xBF\xBDx" && v.lista[3].texto == "\xEF\xBF\xBD" "A",
+            "json: medio emoji suelto se cambia por «�»");
+        ver(vale("\"\\uD83D\\uDE00\"") && v.texto == "\xF0\x9F\x98\x80", "json: un emoji entero se lee igual que antes");
+        bool buenos = true, malos = false;
+        for (const char* s : {"0", "-0", "0.5", "-12.25e+3", "1E5", "10", "[0,1]"}) buenos = buenos && vale(s);
+        for (const char* s : {"01", "-01", "1.", ".5", "1e", "1e+", "-", "+1", "1.2.3", "0x1", "1-2"}) malos = malos || vale(s);
+        ver(buenos && !malos, "json: los números siguen la gramática de RFC 8259");
+    }
+    {
+        efectos::ayudante::Proceso a;
+        std::string r;
+        const std::wstring ps1 = fs::absolute("herramientas/efectos/analizar_ast.ps1").wstring();
+        SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
+        HANDLE lee = nullptr, esc = nullptr;
+        CreatePipe(&lee, &esc, &sa, 0);  // un identificador heredable cualquiera (como el de una conexión)
+        ver(a.abrir(ps1, true) && a.resumir("Get-Date", r, 30000), "analizador: contesta");
+        CloseHandle(esc);
+        DWORD hay = 0;
+        ver(!PeekNamedPipe(lee, nullptr, 0, nullptr, &hay, nullptr) && GetLastError() == ERROR_BROKEN_PIPE, "analizador: sólo hereda sus tuberías");
+        CloseHandle(lee);
+        a.cerrar();
+        ver(!a.resumir("Get-Date", r, 1000) && a.abrir(ps1, true) && a.resumir("Get-Date", r, 30000), "analizador: cerrado, se vuelve a abrir");
     }
     std::printf("%d bien, %d mal\n", bien, mal);
     return mal != 0;

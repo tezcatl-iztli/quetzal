@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "dx_carga.hpp"
 #include "producto_entero.hpp"
 
 namespace ng::piezas {
@@ -78,7 +79,7 @@ public:
         apagar();
         info = Info{};
         IDXGIFactory1* fab = nullptr;
-        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return falla("sin DXGI");
+        if (FAILED(dx::fabrica(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return falla("sin DXGI");
         IDXGIAdapter1* mejor = nullptr;
         DXGI_ADAPTER_DESC1 dm{};
         for (UINT i = 0;; ++i) {
@@ -101,8 +102,8 @@ public:
         if (!mejor) return falla("no hay ninguna tarjeta física (AMD, NVIDIA, Intel o Qualcomm)");
         const D3D_FEATURE_LEVEL niveles[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
         D3D_FEATURE_LEVEL nv{};
-        HRESULT hr = D3D11CreateDevice(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles, 2, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
-        if (hr == E_INVALIDARG) hr = D3D11CreateDevice(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles + 1, 1, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
+        HRESULT hr = dx::dispositivo(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles, 2, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
+        if (hr == E_INVALIDARG) hr = dx::dispositivo(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles + 1, 1, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
         mejor->Release();
         if (FAILED(hr)) return falla("D3D11CreateDevice", hr);
         info.nombre = estrecha(dm.Description), info.fabricante = dm.VendorId, info.dispositivo = dm.DeviceId, info.nivel = static_cast<unsigned>(nv);
@@ -114,7 +115,7 @@ public:
             if (SUCCEEDED(dev_->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &o2, sizeof o2))) info.memoria_unificada = o2.UnifiedMemoryArchitecture ? 1 : 0;
         }
         ID3DBlob *cod = nullptr, *err = nullptr;
-        hr = D3DCompile(HLSL, std::strlen(HLSL), "producto_entero", nullptr, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &cod, &err);
+        hr = dx::compilar(HLSL, std::strlen(HLSL), "producto_entero", nullptr, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &cod, &err);
         if (FAILED(hr)) {
             error = "el shader no compila: " + (err ? std::string(static_cast<const char*>(err->GetBufferPointer()), err->GetBufferSize()) : std::string("?"));
             if (err) err->Release();
@@ -193,7 +194,7 @@ public:
         ctx_->CSSetUnorderedAccessViews(0, 1, &nulo, nullptr);
         const D3D11_BOX caja = {0, 0, 0, static_cast<UINT>(total * 4), 1, 1};
         ctx_->CopySubresourceRegion(bst_, 0, 0, 0, 0, bs_, 0, &caja);
-        if (FAILED(hr = ctx_->Map(bst_, 0, D3D11_MAP_READ, 0, &mp))) return caida("Map de la salida", hr);
+        if (FAILED(hr = dx::leer(ctx_, bst_, &mp))) return caida("Map de la salida", hr);
         std::memcpy(S, mp.pData, total * 4);
         ctx_->Unmap(bst_, 0);
         if (FAILED(hr = dev_->GetDeviceRemovedReason())) return caida("la tarjeta se perdió durante el cálculo", hr);

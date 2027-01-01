@@ -24,6 +24,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <winioctl.h>
 
 #include <algorithm>
 #include <chrono>
@@ -192,7 +193,7 @@ public:
         // 1. lo que sobra (lo más hondo primero; un enlace se quita como enlace, sin entrar)
         std::vector<const Entrada*> sobran;
         for (const auto& [k, e] : hay)
-            if (!objetivo.count(k) || objetivo[k]->tipo != e->tipo || e->tipo == 'e') sobran.push_back(e);
+            if (!objetivo.count(k) || objetivo[k]->tipo != e->tipo || (e->tipo == 'e' && objetivo[k]->sha != e->sha)) sobran.push_back(e);  // docs/130: un enlace que no cambió se queda
         std::sort(sobran.begin(), sobran.end(), [](const Entrada* a, const Entrada* b) { return a->rel.size() > b->rel.size(); });
         for (const Entrada* e : sobran) {
             const std::wstring p = esp_ + L"\\" + e->rel;
@@ -247,9 +248,13 @@ public:
             igual = a == b;
         }
         olvidar_viejos();
+        std::string enlaces;
+        for (const auto& e : M.e)
+            if (e.tipo == 'e' && GetFileAttributesW((esp_ + L"\\" + e.rel).c_str()) == INVALID_FILE_ATTRIBUTES && enlaces.size() < 1500) enlaces += "  " + u8(e.rel) + "\n";
         informe = "Vuelta al punto " + std::to_string(n) + " (" + M.fecha + ", «" + M.motivo + "»): " + std::to_string(escritos) + " archivos escritos, " + std::to_string(borrados) +
                   " borrados, " + std::to_string(carpetas) + " carpetas creadas. " + (igual ? "La carpeta coincide con el punto." : "AVISO: la carpeta NO coincide del todo con el punto.") +
                   " Lo de antes de volver quedó en el punto " + std::to_string(antes) + ".";
+        if (!enlaces.empty()) informe += "\nEnlaces que había y no se reponen:\n" + enlaces;
         if (fallos) informe += "\nProblemas:\n" + problemas;
         return igual && !fallos;
     }
@@ -293,6 +298,16 @@ private:
             i = j + 1;
         }
         return true;
+    }
+    // docs/130: a dónde lleva un enlace, como SHA-256 de sus datos de reanálisis («-» si no se pueden leer: cuenta como cambiado)
+    static std::string destino_enlace(const std::wstring& p) {
+        HANDLE f = CreateFileW(p.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return "-";
+        std::vector<char> b(16384);  // MAXIMUM_REPARSE_DATA_BUFFER_SIZE
+        DWORD n = 0;
+        const BOOL ok = DeviceIoControl(f, FSCTL_GET_REPARSE_POINT, nullptr, 0, b.data(), static_cast<DWORD>(b.size()), &n, nullptr);
+        CloseHandle(f);
+        return ok && n ? ng::piezas::hex(ng::piezas::Sha256::de(b.data(), n)) : "-";
     }
     static bool borrar_arbol(const std::wstring& p) {  // sin seguir enlaces: un enlace de dentro se quita como enlace
         WIN32_FIND_DATAW d;
@@ -393,7 +408,7 @@ private:
                 if (n.size() > 7 && n.compare(n.size() - 7, 7, L".~punto") == 0) continue;  // restos de una vuelta a medias
                 Entrada E;
                 E.rel = rel.empty() ? n : rel + L"\\" + n;
-                if (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) E.tipo = 'e';
+                if (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) E.tipo = 'e', E.sha = destino_enlace(base + L"\\" + n);
                 else if (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) E.tipo = 'd', pendientes.push_back(E.rel);
                 else {
                     E.tipo = 'a';

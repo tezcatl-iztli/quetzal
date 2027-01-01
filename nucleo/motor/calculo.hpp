@@ -5,6 +5,9 @@
 // plantillas sobre esa dimensión: el modelo dice cuánto vale (Qwen4: punto_hd = punto_n<256>).
 #pragma once
 #include <immintrin.h>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -38,6 +41,9 @@ inline int hilos_calculo() {
         const Equipo E = sondear();
         int n = 0;
         for (const auto& k : E.nucleos) n += k.eficiencia == E.nucleos.front().eficiencia;
+#ifdef __linux__  // docs/130: no más hilos que núcleos deja usar el sistema (taskset, contenedores): de sobra, la espera activa los frena
+        if (cpu_set_t c; sched_getaffinity(0, sizeof c, &c) == 0) n = std::min(n, std::max(1, CPU_COUNT(&c)));
+#endif
         return n >= 1 ? std::min(n, 64) : 4;
     }();
     return h;

@@ -50,6 +50,7 @@
 #include "../nucleo/bpe.hpp"
 #include "../nucleo/cache_expertos.hpp"
 #include "../nucleo/contenedor.hpp"
+#include "../nucleo/espera_socket.hpp"
 #include "../nucleo/json.hpp"
 #include "../nucleo/memoria_kn.hpp"
 #include "../nucleo/qwen4.hpp"
@@ -3872,7 +3873,7 @@ struct GpuMotor {
         return "";  // docs/116: la vía de GPU (D3D11) sólo existe en Windows
 #else
         IDXGIFactory1* fab = nullptr;
-        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return "";
+        if (FAILED(ng::piezas::dx::fabrica(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return "";
         std::string r;
         SIZE_T mas = 0;
         for (UINT i = 0;; ++i) {
@@ -4492,12 +4493,8 @@ static int servir_quetzal(qwen4::Modelo& Q, const TokenizadorBPE& tk, const OpcV
         }
         SOCKET c = accept(L, nullptr, nullptr);
         if (c == INVALID_SOCKET) continue;
-#ifdef _WIN32
-        DWORD espera = 15000;
-#else
-        timeval espera{15, 0};  // docs/116: en Linux SO_RCVTIMEO lleva un timeval, no milisegundos
-#endif
-        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&espera), sizeof espera);
+        ng::espera_socket(c, SO_RCVTIMEO, 15000);
+        ng::espera_socket(c, SO_SNDTIMEO, 60000);  // docs/130: quien deja de leer no para el motor para siempre
         BOOL nd = TRUE;
         setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nd), sizeof nd);
         const Peticion pt = leer(c);

@@ -1,4 +1,4 @@
-﻿# Quetzal — compilar.ps1
+# Quetzal — compilar.ps1
 # Compila el motor de Qwen4, la interfaz de Quetzal, el agente de equipo y los tres conectores en build\.
 # El compilador (g++ con UCRT) se busca en -Msys, en compilador\ y en C:\msys64. Si no está, se descarga de la liga oficial que da
 # ligas.json, se comprueba su SHA-256 y se deja en compilador\ (no instala nada en Windows: para quitarlo, borra esa carpeta).
@@ -76,7 +76,7 @@ function Compilar-Con([string]$bin, [string]$que, [string[]]$args_) {
 $env:PATH = "$ucrt;$base"
 & windres -I herramientas/windows herramientas/windows/utf8.rc -O coff -o build/utf8.o  # docs/128: rutas con cualquier letra
 if ($LASTEXITCODE -ne 0) { throw 'windres falló: utf8.rc' }
-Compilar-Con $ucrt 'el motor (build\qwen4.exe)' @('-std=c++20', '-O3', '-mavx2', '-mfma', '-msse4.2', '-Wall', '-Wextra', '-static', 'mediciones/qwen4.cpp', 'build/utf8.o', '-o', 'build/qwen4.exe', '-lws2_32', '-ld3d11', '-ldxgi', '-ld3dcompiler_47')
+Compilar-Con $ucrt 'el motor (build\qwen4.exe)' @('-std=c++20', '-O3', '-mavx2', '-mfma', '-msse4.2', '-Wall', '-Wextra', '-static', 'mediciones/qwen4.cpp', 'build/utf8.o', '-o', 'build/qwen4.exe', '-lws2_32', '-ldxguid')
 Compilar-Con $mingw 'la interfaz (build\quetzal_web.exe)' @('-std=c++20', '-O2', '-msse4.2', '-Wall', '-Wextra', '-static', 'interfaz/quetzal_web.cpp', 'build/utf8.o', '-o', 'build/quetzal_web.exe', '-lws2_32', '-lwinhttp', '-ladvapi32', '-luserenv', '-liphlpapi', '-lcrypt32', '-lbcrypt')
 Compilar-Con $mingw 'el agente de equipo (build\agente.exe)' @('-std=c++20', '-O2', '-static', 'herramientas/agente/agente.cpp', 'build/utf8.o', '-o', 'build/agente.exe')
 Compilar-Con $mingw 'el conector calculadora' @('-std=c++20', '-O2', '-static', 'herramientas/conectores/calculadora.cpp', '-o', 'build/conectores/calculadora.exe')

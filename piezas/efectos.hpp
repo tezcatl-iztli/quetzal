@@ -1307,14 +1307,26 @@ class Proceso {
         const UINT k = GetSystemDirectoryW(sys, MAX_PATH);
         std::wstring linea = L"\"" + std::wstring(sys, k) + L"\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"" + ps1 + L"\"";
         if (lote) linea += L" -Lote";
-        STARTUPINFOW si{};
-        si.cb = sizeof si;
+        // docs/130: el hijo hereda SÓLO estas tuberías (lista de identificadores): así se puede volver a abrir con la interfaz atendiendo
+        HANDLE suyos[3] = {in_r, out_w, nulo};
+        const DWORD cuantos = nulo != INVALID_HANDLE_VALUE ? 3 : 2;
+        SIZE_T tam = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &tam);
+        std::vector<char> lista_mem(tam ? tam : 1);
+        const auto lista = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(lista_mem.data());
+        const bool con_lista = tam && InitializeProcThreadAttributeList(lista, 1, 0, &tam);
+        STARTUPINFOEXW sx{};
+        STARTUPINFOW& si = sx.StartupInfo;
+        si.cb = sizeof sx;
         si.dwFlags = STARTF_USESTDHANDLES;
         si.hStdInput = in_r, si.hStdOutput = out_w, si.hStdError = nulo != INVALID_HANDLE_VALUE ? nulo : out_w;
+        sx.lpAttributeList = lista;
         PROCESS_INFORMATION pi{};
         std::vector<wchar_t> l(linea.begin(), linea.end());
         l.push_back(0);
-        const BOOL ok = CreateProcessW(nullptr, l.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi);
+        const BOOL ok = con_lista && UpdateProcThreadAttribute(lista, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, suyos, cuantos * sizeof(HANDLE), nullptr, nullptr) &&
+                        CreateProcessW(nullptr, l.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT, nullptr, nullptr, &si, &pi);
+        if (con_lista) DeleteProcThreadAttributeList(lista);
         CloseHandle(in_r), CloseHandle(out_w);
         if (nulo != INVALID_HANDLE_VALUE) CloseHandle(nulo);
         if (!ok) { CloseHandle(in_w), CloseHandle(out_r); return false; }

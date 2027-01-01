@@ -69,7 +69,7 @@ public:
         apagar();
         info = GpuD3D11::Info{};
         IDXGIFactory1* fab = nullptr;
-        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return falla("sin DXGI");
+        if (FAILED(dx::fabrica(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return falla("sin DXGI");
         IDXGIAdapter1* mejor = nullptr;
         DXGI_ADAPTER_DESC1 dm{};
         for (UINT i = 0;; ++i) {  // como gpu_d3d11.hpp: sólo tarjetas de verdad (ni el rasterizador ni IddCx)
@@ -91,8 +91,8 @@ public:
         if (!mejor) return falla("no hay ninguna tarjeta física (AMD, NVIDIA, Intel o Qualcomm)");
         const D3D_FEATURE_LEVEL niveles[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
         D3D_FEATURE_LEVEL nv{};
-        HRESULT hr = D3D11CreateDevice(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles, 2, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
-        if (hr == E_INVALIDARG) hr = D3D11CreateDevice(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles + 1, 1, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
+        HRESULT hr = dx::dispositivo(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles, 2, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
+        if (hr == E_INVALIDARG) hr = dx::dispositivo(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, niveles + 1, 1, D3D11_SDK_VERSION, &dev_, &nv, &ctx_);
         mejor->Release();
         if (FAILED(hr)) return falla("D3D11CreateDevice", hr);
         info.nombre = estrecha(dm.Description), info.fabricante = dm.VendorId, info.dispositivo = dm.DeviceId, info.nivel = static_cast<unsigned>(nv);
@@ -234,7 +234,7 @@ private:
         std::snprintf(r, sizeof r, "%d", TEJAS[j].R), std::snprintf(tt, sizeof tt, "%d", TEJAS[j].TT);
         const D3D_SHADER_MACRO mac[] = {{"R", r}, {"TT", tt}, {"EPI", epi ? "1" : "0"}, {nullptr, nullptr}};
         ID3DBlob *cod = nullptr, *err = nullptr;
-        HRESULT hr = D3DCompile(HLSL, std::strlen(HLSL), "gpu_flotante", mac, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &cod, &err);
+        HRESULT hr = dx::compilar(HLSL, std::strlen(HLSL), "gpu_flotante", mac, nullptr, "main", "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &cod, &err);
         if (FAILED(hr)) {
             const std::string m = "el sombreador no compila: " + (err ? std::string(static_cast<const char*>(err->GetBufferPointer()), err->GetBufferSize()) : std::string("?"));
             if (err) err->Release();
@@ -348,7 +348,7 @@ private:
             a = b;
             const D3D11_BOX caja = {0, 0, 0, static_cast<UINT>(sbytes), 1, 1};
             ctx_->CopySubresourceRegion(bst_, 0, 0, 0, 0, bs_, 0, &caja);
-            if (FAILED(hr = ctx_->Map(bst_, 0, D3D11_MAP_READ, 0, &mp))) return caida("Map de la salida", hr);
+            if (FAILED(hr = dx::leer(ctx_, bst_, &mp))) return caida("Map de la salida", hr);
             std::memcpy(static_cast<uint8_t*>(sal) + t0 * por_token, mp.pData, sbytes);
             ctx_->Unmap(bst_, 0);
             if (FAILED(hr = dev_->GetDeviceRemovedReason())) return caida("la tarjeta se perdió durante el cálculo", hr);

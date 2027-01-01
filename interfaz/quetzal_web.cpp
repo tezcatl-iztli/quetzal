@@ -66,6 +66,7 @@ extern char** environ;
 #include <unordered_map>
 #include <vector>
 
+#include "../nucleo/espera_socket.hpp"
 #include "../nucleo/json.hpp"
 #include "../piezas/recuperacion.hpp"    // docs/75: RAG por líneas (interruptor --rag lineas)
 #include "../piezas/salida_terminal.hpp" // docs/76: la salida de los comandos, resumida por información (interruptor --salida resumida)
@@ -899,6 +900,16 @@ static std::shared_ptr<const std::vector<Trozo>> trozos_de(const std::string& cl
     if (cache_trozos.size() > 4000) cache_trozos.clear();
     return cache_trozos[clave] = p;
 }
+// docs/130: lo leído que no es texto cuenta como vacío (y así queda en la caché: un PDF ilegible no se analiza en cada
+// pregunta); sólo se vuelve a intentar lo que no se pudo LEER
+static bool texto_biblioteca(const fs::path& r, std::string& t) {
+    bool ok = false;
+    std::string e;
+    const std::string b = leer_archivo(r, &ok);
+    if (!ok) return false;
+    if (!texto_de(b, ruta_u8(r.filename()), t, e)) t.clear();
+    return true;
+}
 // los archivos de la biblioteca (texto) con su clave
 static std::vector<std::pair<fs::path, std::string>> archivos_biblioteca() {
     std::vector<std::pair<fs::path, std::string>> v;
@@ -939,7 +950,7 @@ static Coleccion coleccion(const std::string& pid, bool con_biblioteca) {
         for (const auto& [ruta, clave] : archivos_biblioteca()) {
             std::error_code ec;
             const std::string nombre = ruta_u8(fs::relative(ruta, dir_biblioteca(), ec));
-            auto p = trozos_de("bib:" + clave, nombre, [&, r = ruta](std::string& t) { std::string e; return texto_de(leer_archivo(r), ruta_u8(r.filename()), t, e); });
+            auto p = trozos_de("bib:" + clave, nombre, [r = ruta](std::string& t) { return texto_biblioteca(r, t); });
             if (p) C.partes.push_back(p), C.n += p->size();
         }
     return C;
@@ -967,7 +978,7 @@ static std::shared_ptr<const rec::Indice> indice_lineas(const std::string& pid) 
     for (const auto& [ruta, clave] : archivos_biblioteca()) {
         std::error_code ec;
         const fs::path r = ruta;
-        fs_.push_back({"bib:" + clave, ruta_u8(fs::relative(ruta, dir_biblioteca(), ec)), [r](std::string& t) { std::string e; return texto_de(leer_archivo(r), ruta_u8(r.filename()), t, e); }});
+        fs_.push_back({"bib:" + clave, ruta_u8(fs::relative(ruta, dir_biblioteca(), ec)), [r](std::string& t) { return texto_biblioteca(r, t); }});
     }
     std::string clave;
     for (const auto& f : fs_) clave += f.clave + "\n";
@@ -1248,7 +1259,7 @@ static bool pedir_motor(const std::string& metodo, const std::string& ruta, cons
 #endif
     sockaddr_in d{};
     d.sin_family = AF_INET, d.sin_port = htons(static_cast<u_short>(O.motor)), d.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (espera_ms) setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&espera_ms), sizeof espera_ms);
+    if (espera_ms) ng::espera_socket(s, SO_RCVTIMEO, espera_ms);
     if (connect(s, reinterpret_cast<sockaddr*>(&d), sizeof d)) { closesocket(s); return false; }
     const std::string pet = metodo + " " + ruta + " HTTP/1.1\r\nHost: 127.0.0.1:" + std::to_string(O.motor) + "\r\nContent-Type: application/json\r\nContent-Length: " +
                             std::to_string(cuerpo.size()) + "\r\nConnection: close\r\n\r\n" + cuerpo;
@@ -3214,10 +3225,12 @@ static std::string verificar_condicion(const std::string& condicion, bool hay_co
     return ng::monitor::texto_verificacion(ng::monitor::verificar(condicion, Le));
 }
 // docs/76: el efecto previsto de un comando. Un PowerShell aparte que SÓLO analiza (herramientas/efectos/analizar_ast.ps1);
-// se abre al arrancar (antes de aceptar conexiones: la pieza deja heredar identificadores) y, si falla, no se relanza:
-// desde entonces todo comando es «no se sabe».
+// se abre al arrancar y, si falla o tarda de más, ese comando queda en «no se sabe» y se abre otro para el siguiente
+// (docs/130); con tres fallos seguidos ya no se insiste.
 #ifdef _WIN32
 static efectos::ayudante::Proceso g_ast;
+static std::wstring ast_ps1;
+static int ast_fallos = 0;
 #endif
 static std::mutex m_ast;
 static bool ast_listo = false;  // docs/116: en Linux nunca (no hay PowerShell que analice): todo comando es «no se sabe»
@@ -3230,9 +3243,12 @@ static bool dictamen_comando(const std::string& comando, efectos::Dictamen& d) {
 #else
     std::string resumen;
     if (!g_ast.resumir(comando, resumen, 5000)) {
-        g_ast.cerrar(), ast_listo = false;
+        g_ast.cerrar();
+        ast_listo = ++ast_fallos < 3 && g_ast.abrir(ast_ps1, true);
+        std::printf("[efectos: el ayudante de análisis no contestó; %s]\n", ast_listo ? "se abrió otro" : "apagado"), std::fflush(stdout);
         return false;
     }
+    ast_fallos = 0;
     d = efectos::dictaminar(resumen, espacio_abs(), efectos::politica_actual());
     return true;
 #endif
@@ -4352,8 +4368,7 @@ static std::string recordar(const std::string& id, bool& agente) {
 }
 
 static void atender(SOCKET c) {
-    DWORD espera = 30000;
-    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&espera), sizeof espera);
+    ng::espera_socket(c, SO_RCVTIMEO, 30000), ng::espera_socket(c, SO_SNDTIMEO, 60000);  // docs/130: quien deja de leer no retiene a Quetzal
     BOOL nd = TRUE;
     setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&nd), sizeof nd);
     const Peticion pt = leer(c, 96u << 20);
@@ -4379,42 +4394,50 @@ static void atender(SOCKET c) {
         if (!ocupado) m_motor.unlock();
         const std::string mot = ocupado ? "null" : estado_motor();
         const std::string ah = aviso_huella(mot);
-        std::lock_guard<std::mutex> g(m_datos);
-        responder(c, 200, JSON, "{\"motor\":" + mot + ",\"aviso_motor\":" + jstr(leer_aviso()) + ",\"motor_caido\":" + (motor_caido ? "true" : "false") + ",\"aviso_huella\":" + jstr(ah) + ",\"ocupado\":" + (ocupado ? "true" : "false") + ",\"memoria\":" + std::to_string(memoria.size()) +
+        std::unique_lock<std::mutex> g(m_datos);  // docs/130: se suelta antes de enviar
+        const std::string r = "{\"motor\":" + mot + ",\"aviso_motor\":" + jstr(leer_aviso()) + ",\"motor_caido\":" + (motor_caido ? "true" : "false") + ",\"aviso_huella\":" + jstr(ah) + ",\"ocupado\":" + (ocupado ? "true" : "false") + ",\"memoria\":" + std::to_string(memoria.size()) +
                                     ",\"platicas\":" + std::to_string(platicas.size()) + ",\"espacio\":" + jstr(ruta_u8(fs::absolute(dir_espacio()))) +
                                     ",\"biblioteca\":" + jstr(ruta_u8(fs::absolute(dir_biblioteca()))) + ",\"modelo\":" + jstr(nombre_activo()) +
-                                    ",\"sello\":" + jstr(sello_estado) + ",\"aviso_sello\":" + jstr(sello_aviso) + ",\"sin_guardar\":" + (datos_sin_guardar ? "true" : "false") + ",\"respaldo\":" + (motor_respaldo ? "true" : "false") + "}");
+                                    ",\"sello\":" + jstr(sello_estado) + ",\"aviso_sello\":" + jstr(sello_aviso) + ",\"sin_guardar\":" + (datos_sin_guardar ? "true" : "false") + ",\"respaldo\":" + (motor_respaldo ? "true" : "false") + "}";
+        g.unlock();
+        responder(c, 200, JSON, r);
     } else if (pt.metodo == "GET" && pt.ruta == "/api/motor/arranque") {  // docs/125: lo que dijo el motor al cargar (DIAGNOSTICO.cmd)
         responder(c, 200, TXT, leer_lineas());
     } else if (pt.metodo == "GET" && pt.ruta == "/api/platicas") {
-        std::lock_guard<std::mutex> g(m_datos);
+        std::unique_lock<std::mutex> g(m_datos);
         std::vector<const Platica*> v;
         for (const auto& [k, P] : platicas)
             if (P.madre.empty()) v.push_back(&P);  // docs/88: las subtareas no se listan (se abren con /api/platica?id=)
         std::sort(v.begin(), v.end(), [](const Platica* a, const Platica* b) { return a->actualizada > b->actualizada || (a->actualizada == b->actualizada && a->id > b->id); });
         std::string r = "{\"fantasma\":" + (fantasma.ms.empty() ? std::string("null") : a_json(fantasma, false)) + ",\"platicas\":[";
         for (size_t i = 0; i < v.size(); ++i) r += (i ? "," : "") + a_json(*v[i], false);
+        g.unlock();
         responder(c, 200, JSON, r + "]}");
     } else if (pt.metodo == "GET" && pt.ruta == "/api/platica") {
         const std::string id = parametro(pt.consulta, "id");
-        std::lock_guard<std::mutex> g(m_datos);
-        if (const Platica* P = buscar_platica(id)) responder(c, 200, JSON, a_json(*P, true));
+        std::unique_lock<std::mutex> g(m_datos);
+        const Platica* P = buscar_platica(id);
+        const std::string r = P ? a_json(*P, true) : "";
+        g.unlock();
+        if (P) responder(c, 200, JSON, r);
         else responder(c, 404, TXT, "no existe esa plática\n");
     } else if (pt.metodo == "GET" && pt.ruta == "/api/memoria") {
-        std::lock_guard<std::mutex> g(m_datos);
+        std::unique_lock<std::mutex> g(m_datos);
         std::string r = "{\"archivo\":" + jstr(ruta_u8(fs::absolute(archivo_memoria()))) + ",\"cifrada\":" + (sello_activo ? "true" : "false") + ",\"entradas\":[";  // docs/114
         for (size_t i = 0; i < memoria.size(); ++i) r += (i ? "," : "") + jstr(memoria[i]);
+        g.unlock();
         responder(c, 200, JSON, r + "]}");
     } else if (pt.metodo == "GET" && pt.ruta == "/api/exportar") {
         // docs/102: las pláticas (sin subtareas ni el chat que no se guarda) y la memoria, en un solo JSON que la página
         // descarga. Sin imágenes ni archivos adjuntos (sólo sus nombres) y sin aprobaciones de conectores ni ajustes.
-        std::lock_guard<std::mutex> g(m_datos);
+        std::unique_lock<std::mutex> g(m_datos);
         std::string r = "{\"formato\":\"quetzal-exportado\",\"version\":1,\"fecha\":" + jstr(fecha("%Y-%m-%d %H:%M:%S")) + ",\"memoria\":[";
         for (size_t i = 0; i < memoria.size(); ++i) r += (i ? "," : "") + jstr(memoria[i]);
         r += "],\"platicas\":[";
         bool primero = true;
         for (const auto& [k, P] : platicas)
             if (P.madre.empty()) r += (primero ? "" : ",") + a_json(P, true), primero = false;
+        g.unlock();
         responder(c, 200, JSON, r + "]}");
     } else if (pt.metodo == "POST" && pt.ruta == "/api/importar") {
         // docs/102: nunca reemplaza nada. Una plática con un id que ya existe: si es idéntica se salta; si no, entra con un id
@@ -4992,6 +5015,22 @@ int main(int argc, char** argv) {
 #endif
     WSADATA w;
     if (WSAStartup(MAKEWORD(2, 2), &w)) return 1;
+    // docs/130: el puerto se toma ANTES de tocar nada: abrir Quetzal dos veces quitaba la letra W: y cerraba las concesiones de
+    // la copia que ya estaba en marcha. Se empieza a escuchar al final, con todo listo.
+    SOCKET L = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+#ifdef _WIN32
+    SetHandleInformation(reinterpret_cast<HANDLE>(L), HANDLE_FLAG_INHERIT, 0);  // los comandos del agente no heredan el puerto
+#else
+    if (L != INVALID_SOCKET) fcntl(L, F_SETFD, FD_CLOEXEC);  // docs/116: ni el motor ni otro hijo heredan el puerto
+#endif
+    BOOL excl = TRUE;
+    setsockopt(L, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&excl), sizeof excl);
+    sockaddr_in d{};
+    d.sin_family = AF_INET, d.sin_port = htons(static_cast<u_short>(O.puerto)), d.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (L == INVALID_SOCKET || bind(L, reinterpret_cast<sockaddr*>(&d), sizeof d)) {
+        std::printf("no se pudo abrir 127.0.0.1:%d (¿ya está en marcha?)\n", O.puerto);
+        return 1;
+    }
     std::error_code ec;
 #ifdef _WIN32
     job_agente = guardia::crear_job_agente();  // docs/83
@@ -5109,7 +5148,8 @@ int main(int argc, char** argv) {
     if (O.efectos) {  // docs/76: el ayudante que analiza los comandos (sin él, el efecto de todo comando es «no se sabe»)
         const fs::path ps1 = fs::absolute("herramientas/efectos/analizar_ast.ps1", ec);
 #ifdef _WIN32
-        ast_listo = fs::exists(ps1, ec) && g_ast.abrir(ps1.wstring(), true);
+        ast_ps1 = ps1.wstring();
+        ast_listo = fs::exists(ps1, ec) && g_ast.abrir(ast_ps1, true);
 #endif
         std::printf("[efectos: ayudante de análisis %s]\n", ast_listo ? "abierto" : "no disponible");
     }
@@ -5152,18 +5192,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i + 1 < argc; i += 2) sistema_dado = sistema_dado || std::string(argv[i]) == "--sistema";
     if (const ModeloCat* M = buscar_modelo(modelo_activo); M && !M->sistema.empty() && !sistema_dado) O.sistema = M->sistema;
     std::printf("Quetzal (interfaz): %zu pláticas y %zu recuerdos en %s\n", platicas.size(), memoria.size(), ruta_u8(fs::absolute(O.datos)).c_str());
-    SOCKET L = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-#ifdef _WIN32
-    SetHandleInformation(reinterpret_cast<HANDLE>(L), HANDLE_FLAG_INHERIT, 0);  // los comandos del agente no heredan el puerto
-#else
-    if (L != INVALID_SOCKET) fcntl(L, F_SETFD, FD_CLOEXEC);  // docs/116: ni el motor ni otro hijo heredan el puerto
-#endif
-    BOOL excl = TRUE;
-    setsockopt(L, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&excl), sizeof excl);
-    sockaddr_in d{};
-    d.sin_family = AF_INET, d.sin_port = htons(static_cast<u_short>(O.puerto)), d.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    if (L == INVALID_SOCKET || bind(L, reinterpret_cast<sockaddr*>(&d), sizeof d) || listen(L, 32)) {
-        std::printf("no se pudo abrir 127.0.0.1:%d (¿ya está en marcha?)\n", O.puerto);
+    if (listen(L, 32)) {
+        std::printf("no se pudo escuchar en 127.0.0.1:%d\n", O.puerto);
         return 1;
     }
     std::printf("Quetzal en http://127.0.0.1:%d/  (sólo este equipo; motor en 127.0.0.1:%d)\n", O.puerto, O.motor);

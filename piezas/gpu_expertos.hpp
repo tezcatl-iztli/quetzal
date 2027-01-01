@@ -22,6 +22,8 @@
 #include <thread>
 #include <vector>
 
+#include "dx_carga.hpp"
+
 namespace ng::piezas {
 
 class GpuExpertos {
@@ -42,7 +44,7 @@ public:
     bool encender(const int8_t* niveles, const float* signos, int capas) {
         apagar();
         IDXGIFactory1* fab = nullptr;
-        if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return falla("sin DXGI");
+        if (FAILED(dx::fabrica(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&fab)))) return falla("sin DXGI");
         IDXGIAdapter1* mejor = nullptr;
         for (UINT i = 0;; ++i) {
             IDXGIAdapter1* a = nullptr;
@@ -60,7 +62,7 @@ public:
         fab->Release();
         if (!mejor) return falla("no hay tarjeta de video física");
         const D3D_FEATURE_LEVEL nv = D3D_FEATURE_LEVEL_11_0;
-        const HRESULT hr = D3D11CreateDevice(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, &nv, 1, D3D11_SDK_VERSION, &dev_, nullptr, &ctx_);
+        const HRESULT hr = dx::dispositivo(mejor, D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, &nv, 1, D3D11_SDK_VERSION, &dev_, nullptr, &ctx_);
         mejor->Release();
         if (FAILED(hr)) return falla("D3D11CreateDevice", hr);
         std::string fuente = "static const float NIV[16] = {";
@@ -152,7 +154,7 @@ public:
     bool terminar(float* y) {
         D3D11_MAPPED_SUBRESOURCE m{};
         if (!activa) return false;
-        if (FAILED(ctx_->Map(bl_, 0, D3D11_MAP_READ, 0, &m))) return caida("Map de la salida");
+        if (FAILED(dx::leer(ctx_, bl_, &m))) return caida("Map de la salida");
         std::memcpy(y, m.pData, D * 4);
         ctx_->Unmap(bl_, 0);
         return SUCCEEDED(dev_->GetDeviceRemovedReason()) || caida("la tarjeta se perdió durante el cálculo");
@@ -237,7 +239,7 @@ private:
                 obra.clear();
             }
         ID3DBlob *c = nullptr, *e = nullptr;
-        const HRESULT hr = D3DCompile(f.data(), f.size(), entrada, nullptr, nullptr, entrada, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &c, &e);
+        const HRESULT hr = dx::compilar(f.data(), f.size(), entrada, nullptr, nullptr, entrada, "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &c, &e);
         if (e) mal.assign(static_cast<const char*>(e->GetBufferPointer()), e->GetBufferSize());
         if (SUCCEEDED(hr) && c) obra.assign(static_cast<const char*>(c->GetBufferPointer()), c->GetBufferSize());
         suelta(e), suelta(c);

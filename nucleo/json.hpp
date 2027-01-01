@@ -107,12 +107,15 @@ struct Lector {
                     uint32_t c;
                     if (!hex4(c)) return false;
                     if (c >= 0xD800 && c < 0xDC00) {  // par sustituto
-                        uint32_t d;
-                        if (fin - p < 6 || p[0] != '\\' || p[1] != 'u') return mal("sustituto alto sin pareja");
-                        p += 2;
-                        if (!hex4(d) || d < 0xDC00 || d >= 0xE000) return mal("sustituto bajo inválido");
-                        c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00);
-                    }
+                        uint32_t d = 0;
+                        const char* antes = p;
+                        if (fin - p >= 6 && p[0] == '\\' && p[1] == 'u') {
+                            p += 2;
+                            if (!hex4(d)) return false;
+                        }
+                        if (d >= 0xDC00 && d < 0xE000) c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00);
+                        else p = antes, c = 0xFFFD;
+                    } else if (c >= 0xDC00 && c < 0xE000) c = 0xFFFD;  // docs/130: medio emoji suelto (un texto cortado): «�», nunca UTF-8 roto
                     utf8(c, s);
                     break;
                 }
@@ -167,8 +170,19 @@ struct Lector {
         else if (*p == '-' || (*p >= '0' && *p <= '9')) {
             const char* a = p;
             if (*p == '-') ++p;
-            if (p >= fin || *p < '0' || *p > '9') return mal("número sin cifras");
-            while (p < fin && ((*p >= '0' && *p <= '9') || *p == '.' || *p == 'e' || *p == 'E' || *p == '+' || *p == '-')) ++p;
+            auto cifras = [&] {
+                const char* q = p;
+                while (p < fin && *p >= '0' && *p <= '9') ++p;
+                return p > q;
+            };
+            if (p < fin && *p == '0') ++p;  // docs/130: la gramática de RFC 8259 («01», «1.» y «1e» no son números)
+            else if (!cifras()) return mal("número sin cifras");
+            if (p < fin && *p >= '0' && *p <= '9') return mal("número con ceros delante");
+            if (p < fin && *p == '.' && (++p, !cifras())) return mal("número sin decimales tras el punto");
+            if (p < fin && (*p == 'e' || *p == 'E')) {
+                if (++p < fin && (*p == '+' || *p == '-')) ++p;
+                if (!cifras()) return mal("número sin exponente");
+            }
             v.tipo = Valor::Tipo::numero, v.texto.assign(a, p);
             char* e = nullptr;
             v.num = std::strtod(v.texto.c_str(), &e);
