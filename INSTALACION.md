@@ -81,7 +81,7 @@ Si el motor se cae al cargar con los ajustes automáticos, Quetzal lo intenta ot
 - **Abrir:** el acceso **Quetzal** del escritorio. Es lo mismo que abrir INSTALAR otra vez: si ya está todo, sólo arranca.
 - **Mientras lo usas:** deja abiertas las dos ventanas minimizadas, `quetzal_web` y `qwen4`. Son el programa.
 - **Cerrar:** el acceso **Cerrar Quetzal**. En Linux, Ctrl+C en su terminal.
-- **Quitar:** cierra Quetzal y borra su carpeta y los dos accesos del escritorio. No deja nada instalado en Windows. En la carpeta están también tus pláticas (`quetzal_datos`): cópiala antes si las quieres guardar. Van cifradas para este equipo y no se abren en otro.
+- **Quitar:** cierra Quetzal y borra su carpeta y los dos accesos del escritorio. No deja nada instalado en Windows. En la carpeta están también tus pláticas (`quetzal_datos`): cópiala antes si las quieres guardar. Van cifradas para este equipo y no se abren en otro. Tampoco se recuperan si cambias la placa del equipo, reinstalas Windows o un administrador restablece tu contraseña (cambiarla tú no afecta). Antes de algo así, guárdalas con «Importar y exportar».
 
 ## ¿Sigue sin funcionar?
 
