@@ -1,4 +1,4 @@
-# Quetzal — compilar.ps1
+﻿# Quetzal — compilar.ps1
 # Compila el motor de Qwen4, la interfaz de Quetzal, el agente de equipo y los tres conectores en build\.
 # El compilador (g++ con UCRT) se busca en -Msys, en compilador\ y en C:\msys64. Si no está, se descarga de la liga oficial que da
 # ligas.json, se comprueba su SHA-256 y se deja en compilador\ (no instala nada en Windows: para quitarlo, borra esa carpeta).
