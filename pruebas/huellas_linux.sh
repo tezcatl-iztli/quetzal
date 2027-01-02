@@ -14,13 +14,13 @@ REG=${REG:-/var/tmp/quetzal_huellas}; mkdir -p "$REG"
 bien=0; mal=0
 for c in $CASOS; do
   case $c in
-    oficial) idx=$OF; op=""; h=26f06b9aa80ca148;;
-    toroide) idx=$OF; op="--rope toroide"; h=a2747322e3ea61cf;;
-    kv8)     idx=$OF; op="--rope toroide --kv8"; h=e95a020c3945261f;;
-    kv8g64)  idx=$OF; op="--rope toroide --kv8-g64"; h=41b21105f40e4496;;
-    simd)    idx=$OF; op="--rope toroide --atencion-simd"; h=2ea8c38c8a3e52b6;;
-    kv8simd) idx=$OF; op="--rope toroide --kv8 --atencion-simd"; h=a45f91a7d47649a5;;
-    escalon) idx=$ES; op="--rope toroide --kv8 --atencion-simd"; h=2cc752eabcf33c69;;
+    oficial) idx=$OF; op=""; h=855120d160ac1f93;;
+    toroide) idx=$OF; op="--rope toroide"; h=edfdbcfc7997b7fb;;
+    kv8)     idx=$OF; op="--rope toroide --kv8"; h=47b9bc7ba9e87416;;
+    kv8g64)  idx=$OF; op="--rope toroide --kv8-g64"; h=1a2b0829fed97e2b;;
+    simd)    idx=$OF; op="--rope toroide --atencion-simd"; h=714ea761eee9707b;;
+    kv8simd) idx=$OF; op="--rope toroide --kv8 --atencion-simd"; h=a6a980a005ce600a;;
+    escalon) idx=$ES; op="--rope toroide --kv8 --atencion-simd"; h=f55a412b2d4e0d1f;;
     *) echo "caso desconocido: $c"; continue;;
   esac
   t0=$(date +%s)

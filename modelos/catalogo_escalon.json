@@ -6,7 +6,7 @@
                         "id":  "qwen4-35b-a3b",
                         "nombre":  "Qwen4-35B-A3B (Yóllotl Quetzalcoatl, 4 bits)",
                         "parametros":  "32 212 254 720",
-                        "notas":  "expertos 4 bits GPTQ con 16 niveles Lloyd–Max (docs/110 §12; sólo motor 119 o posterior); atención lineal: out_proj a 8 bits, in_proj_qkv con q y v a 5 bits y k a 4, in_proj_z a 5 bits (.q4c v3 con bits por tramo de filas; sólo motor 127 o posterior; docs/110 §14 y §18); lm_head en dos etapas; giros de RoPE con el núcleo del toroide del usuario (--rope toroide, docs/99); K/V en 8 bits (--kv8, docs/100) y atención AVX2 (--atencion-simd, docs/101); contexto 32 768 tokens (docs/102); la huella vigente es el campo huella, con el texto pruebas\\datos\\texto_huellas.txt desde el byte 1290905 (docs/113; la oficial opt8s con las mismas opciones: a45f91a7d47649a5; con el corpus de libros, que ya no se usa, era 3a062897a7991382)",
+                        "notas":  "expertos 4 bits GPTQ con 16 niveles Lloyd–Max (docs/110 §12; sólo motor 119 o posterior); atención lineal: out_proj a 8 bits, in_proj_qkv con q y v a 5 bits y k a 4, in_proj_z a 5 bits (.q4c v3 con bits por tramo de filas; sólo motor 127 o posterior; docs/110 §14 y §18); lm_head en dos etapas; giros de RoPE con el núcleo del toroide del usuario (--rope toroide, docs/99); K/V en 8 bits (--kv8, docs/100) y atención AVX2 (--atencion-simd, docs/101); contexto 32 768 tokens (docs/102); la huella vigente es el campo huella, con el texto pruebas\\datos\\texto_huellas.txt desde el byte 1290905 (docs/113; la oficial opt8s con las mismas opciones: a6a980a005ce600a). Son las de la v0.3, medidas en Windows con el programa publicado; la del campo huella también se comprobó en Linux. Hasta la v0.2.1 eran otras",
                         "carpeta":  "modelos\\qwen4",
                         "indice":  "modelos\\qwen4\\qwen4_lloyd_qkvqv5_z5.ngc",
                         "tokenizador":  "modelos\\qwen4\\tokenizer.json",
@@ -15,14 +15,14 @@
                         "opciones_respaldo":  "--ram auto --adelanto --pequenos --rope toroide --kv8 --atencion-simd --bucles cortar --lectura-capas 2048 --dudas-completar 3",
                         "contexto":  32768,
                         "sistema":  "web\\quetzal_sistema_escalon.txt",
-                        "huella":  "2cc752eabcf33c69",
+                        "huella":  "f55a412b2d4e0d1f",
                         "liga":  "https://huggingface.co/tezcatl-iztli/Quetzal-Qwen4-35B-A3B-q4/resolve/main/",
                         "calidades":  [
                                           {
                                               "nombre":  "alta",
                                               "indice":  "modelos\\qwen4\\qwen4_lloyd_lineal8.ngc",
                                               "ram_minima":  3000,
-                                              "huella":  "21f61d71215d25d1"
+                                              "huella":  "ab7cb179cbdcbbaf"
                                           }
                                       ],
                         "archivos":  [
